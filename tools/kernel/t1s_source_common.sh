@@ -2,13 +2,15 @@
 # Shared source resolver for BE-IIS 10BASE-T1S driver builds.
 #
 # Important: this helper never clones a Linux kernel tree.  It downloads only
-# the source files required for the selected T1S driver.  If Raspberry Pi's
-# matching kernel branch does not contain the S2500-generation OA-TC6 API, the
+# the source files required for the selected T1S driver.  If local
+# kernel sources lack the S2500-generation OA-TC6 API, the
 # upstream S2500 patch series is downloaded with b4 and applied to a tiny local
 # snapshot containing only files touched by that series.
 
 S2500_SERIES_VERSION="v8"
 S2500_BASE_COMMIT="014d795c73837ea2339a4ea8e8f82c6e959b845d"
+LAN865X_SOURCE_COMMIT="8d3ae59288f1e7d58d76558a6ee96d533bc5019f" # Linux v7.2
+ADIN1140_SOURCE_COMMIT="4df4d2a577db2d3d57b888bcfb1206fc74661d16"
 S2500_SERIES_MSGID="20260928-s2500-mac-phy-support-v8-0-7e011aacc309@onsemi.com"
 
 t1s_die() { printf 'ERROR: %s\n' "$*" >&2; exit 1; }
@@ -30,31 +32,23 @@ t1s_source_record() {
     } > "$record"
 }
 
-t1s_kernel_branch() {
-    local kver="${1:-$(uname -r)}" major minor
-    major="${kver%%.*}"
-    minor="${kver#*.}"
-    minor="${minor%%.*}"
-    printf 'rpi-%s.%s.y\n' "$major" "$minor"
-}
-
 t1s_fetch() {
     local url="$1" dst="$2"
+    shift 2
     mkdir -p "$(dirname "$dst")"
-    wget -q --timeout=15 --tries=2 -O "$dst.tmp" "$url" || {
+    if ! wget -nv --timeout=15 --tries=3 "$@" -O "$dst.tmp" "$url" ||
+       [[ ! -s "$dst.tmp" ]]; then
         rm -f "$dst.tmp"
         return 1
-    }
+    fi
     mv "$dst.tmp" "$dst"
 }
 
-t1s_common_files() {
-    cat <<'EOF'
-include/linux/oa_tc6.h
-drivers/net/ethernet/oa_tc6/oa_tc6.c
-drivers/net/ethernet/oa_tc6/oa_tc6_tstamp.c
-drivers/net/ethernet/oa_tc6/oa_tc6_std_def.h
-EOF
+t1s_fetch_linux_file() {
+    local revision="$1" path="$2" dst="$3"
+    t1s_fetch "https://raw.githubusercontent.com/torvalds/linux/$revision/$path" "$dst" ||
+        t1s_fetch "https://api.github.com/repos/torvalds/linux/contents/$path?ref=$revision" "$dst" \
+            --header='Accept: application/vnd.github.raw+json'
 }
 
 t1s_target_files() {
@@ -117,56 +111,6 @@ t1s_has_target() {
     esac
 }
 
-t1s_prepare_rpi_files() {
-    local repo_root="$1" target="$2" branch="$3"
-    local tree="$repo_root/build/t1s-source/raspberrypi-$branch-$target"
-    local base="https://raw.githubusercontent.com/raspberrypi/linux/refs/heads/$branch"
-    local path
-
-    rm -rf "$tree"
-    mkdir -p "$tree"
-
-    while IFS= read -r path; do
-        [[ -n "$path" ]] || continue
-        t1s_fetch "$base/$path" "$tree/$path" || {
-            rm -rf "$tree"
-            return 1
-        }
-    done < <({ t1s_common_files; t1s_target_files "$target"; } | awk '!seen[$0]++')
-
-    t1s_has_target "$tree" "$target" || {
-        rm -rf "$tree"
-        return 1
-    }
-
-    printf '%s\n' "$tree"
-}
-
-# Prefer the complete Linux 7.2 driver API for older Raspberry Pi kernels.
-# Download only the files required by the requested MAC-PHY/PHY.
-t1s_prepare_upstream_72() {
-    local repo_root="$1" target="$2"
-    local tree="$repo_root/build/t1s-source/linux-v7.2-$target"
-    local base="https://raw.githubusercontent.com/torvalds/linux/v7.2"
-    local path
-    if t1s_has_target "$tree" "$target"; then
-        printf '%s\n' "$tree"
-        return 0
-    fi
-    rm -rf "$tree"
-    mkdir -p "$tree"
-    while IFS= read -r path; do
-        [[ -n "$path" ]] || continue
-        if ! t1s_fetch "$base/$path" "$tree/$path"; then
-            t1s_warn "Linux 7.2 does not provide $path for $target"
-            rm -rf "$tree"
-            return 1
-        fi
-    done < <({ t1s_common_files; t1s_target_files "$target"; } | awk '!seen[$0]++')
-    t1s_has_target "$tree" "$target" || return 1
-    printf '%s\n' "$tree"
-}
-
 t1s_prepare_upstream_v8() {
     local repo_root="$1" target="${2:-s2500}"
     local tree="$repo_root/build/t1s-source/net-next-s2500-v8-$target"
@@ -191,7 +135,10 @@ t1s_prepare_upstream_v8() {
     # the same message cache entries. Keep them in the product-specific workdir.
     mkdir -p "$work/cache"
     if ! find "$work" -maxdepth 1 -type f \( -name '*.mbx' -o -name '*.mbox' \) | grep -q .; then
-        (cd "$work" && XDG_CACHE_HOME="$work/cache" b4 am -o . "$S2500_SERIES_MSGID" >/dev/null) || { t1s_warn "Could not download S2500 patch series"; return 1; }
+        (cd "$work" && XDG_CACHE_HOME="$work/cache" b4 am --no-add-trailers -o . "$S2500_SERIES_MSGID" >&2) || {
+            t1s_warn "b4 could not prepare the S2500 patch series"
+            return 1
+        }
     else
         t1s_note "Reusing downloaded S2500 patch series" >&2
     fi
@@ -290,7 +237,7 @@ PY
 
 t1s_prepare_source() {
     local repo_root="$1" target="$2" kver="${3:-$(uname -r)}"
-    local branch tree
+    local tree
 
     t1s_require wget
     # Prefer sources from the *running kernel* rather than an independently
@@ -304,50 +251,31 @@ t1s_prepare_source() {
             return 0
         fi
     done
-    branch="$(t1s_kernel_branch "$kver")"
-
-    # Use Linux 7.2 when the running kernel does not have this T1S stack.
-    # S2500 arrived later: its validated v8 series remains the fallback.
-    if tree="$(t1s_prepare_upstream_72 "$repo_root" "$target")"; then
-        t1s_note "Using upstream Linux v7.2 $target sources." >&2
-        t1s_source_record "$repo_root" "$target" "Linux v7.2" "complete $target source set"
-        printf '%s\n' "$tree"
-        return 0
-    fi
-
-    t1s_warn "Linux v7.2 lacks the complete $target source set."
-    t1s_warn "Falling back to the later upstream S2500 $S2500_SERIES_VERSION patch series."
-    t1s_warn "No complete Raspberry Pi or Linux kernel tree will be cloned."
-
+    # The v7.2 OA-TC6 layout lacks the common S2500 provider API.
+    # Prepare the pinned v8 baseline and fill in MAC-PHY files from fixed revisions.
     tree="$(t1s_prepare_upstream_v8 "$repo_root" "$target")" || {
         t1s_warn "S2500 upstream backport source preparation failed; no source tree available."
         return 1
     }
 
-    # The S2500 series contains the common OA-TC6 baseline. ADIN1140 and
-    # LAN865x may already be present at the selected base; if not, fetch just
-    # their driver files from current upstream.
     [[ -n "$tree" && -d "$tree" ]] || { t1s_warn "No valid source directory for $target"; return 1; }
-    local supplement=""
-    if ! t1s_has_target "$tree" "$target"; then
-        # ADIN1140 was merged after Linux v7.2. Pin the exact upstream
-        # revision rather than requesting files that do not exist in v7.2.
-        # Only fetch the two driver files: the shared OA-TC6 provider stays
-        # pinned to the separately prepared S2500 v8 patch series.
-        local adin_ref="4df4d2a577db2d3d57b888bcfb1206fc74661d16"
-        local raw="https://raw.githubusercontent.com/torvalds/linux/v7.2" path
-        if [[ "$target" == "adin1140" ]]; then
-            raw="https://raw.githubusercontent.com/torvalds/linux/$adin_ref"
-            supplement=" + ADIN1140 driver files from Linux commit $adin_ref"
-        else
-            supplement=" + Linux v7.2 driver files"
+    local supplement="" revision path marker
+    case "$target" in
+        lan865x) revision="$LAN865X_SOURCE_COMMIT" ;;
+        adin1140) revision="$ADIN1140_SOURCE_COMMIT" ;;
+        s2500) revision="" ;;
+        *) t1s_die "Unsupported T1S source target: $target" ;;
+    esac
+    if [[ -n "$revision" ]]; then
+        marker="$tree/.beiis-$target-$revision"
+        if [[ ! -f "$marker" ]] || ! t1s_has_target "$tree" "$target"; then
+            while IFS= read -r path; do
+                t1s_fetch_linux_file "$revision" "$path" "$tree/$path" ||
+                    t1s_die "Could not fetch Linux source $path from commit $revision"
+            done < <(t1s_target_files "$target")
+            touch "$marker"
         fi
-        while IFS= read -r path; do
-            [[ -n "$path" ]] || continue
-            [[ -f "$tree/$path" ]] && continue
-            t1s_fetch "$raw/$path" "$tree/$path" ||
-                t1s_die "Required upstream source not found: $path ($raw)"
-        done < <(t1s_target_files "$target")
+        supplement=" + $target driver files from Linux commit $revision"
     fi
 
     t1s_has_target "$tree" "$target" || { t1s_warn "Required $target source set is incomplete"; return 1; }

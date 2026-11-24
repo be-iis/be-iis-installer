@@ -38,13 +38,11 @@ say "$STEP" "Kernel build directory: $KDIR"
 STEP="STEP1"
 say "$STEP" "Checking kernel compatibility"
 
-case "$KVER" in
-    6.1[2-9].*|6.[2-9]*)
-        ;;
-    *)
-        die "Unsupported kernel version: $KVER (requires >= 6.12)"
-        ;;
-esac
+if [[ ! "$KVER" =~ ^([0-9]+)\.([0-9]+)\. ]] ||
+   (( BASH_REMATCH[1] < 6 || (BASH_REMATCH[1] == 6 && BASH_REMATCH[2] < 12) )); then
+    die "Unsupported kernel version: $KVER (requires >= 6.12)"
+fi
+KSERIES="${BASH_REMATCH[1]}.${BASH_REMATCH[2]}"
 
 [ -d "$KDIR" ] || die "Kernel build directory not found: $KDIR"
 [ -f "$KDIR/include/generated/autoconf.h" ] || die "Missing autoconf.h in $KDIR"
@@ -58,17 +56,59 @@ rm -rf "$BUILD_DIR"
 mkdir -p "$BUILD_DIR"
 
 STEP="STEP3"
-say "$STEP" "Downloading sources"
+say "$STEP" "Resolving ADIN1110 source for $KVER"
 
-KMAJOR="$(echo "$KVER" | cut -d. -f1)"
-KMINOR="$(echo "$KVER" | cut -d. -f2)"
-KBRANCH="rpi-${KMAJOR}.${KMINOR}.y"
+DRIVER_PATH="drivers/net/ethernet/adi/adin1110.c"
+SOURCE_FILE="$BUILD_DIR/adin1110.c"
+for tree in "/lib/modules/$KVER/source" "$KDIR"; do
+    if [[ -s "$tree/$DRIVER_PATH" ]]; then
+        say "$STEP" "Using kernel source from $tree"
+        cp "$tree/$DRIVER_PATH" "$SOURCE_FILE"
+        break
+    fi
+done
 
-BASE_URL="https://raw.githubusercontent.com/raspberrypi/linux/${KBRANCH}/drivers/net/ethernet/adi"
+if [[ ! -s "$SOURCE_FILE" ]]; then
+    for tool in dpkg-query dpkg-deb apt-get tar; do require_command "$tool"; done
+    SOURCE_VERSION=""
+    for package in "linux-headers-$KVER" "linux-image-$KVER"; do
+        metadata="$(dpkg-query -W -f='${db:Status-Status} ${source:Package} ${source:Version}' "$package" 2>/dev/null)" || continue
+        read -r status source_name version <<< "$metadata"
+        if [[ "$status" == installed && "$source_name" == linux && -n "$version" ]]; then
+            SOURCE_VERSION="$version"
+            break
+        fi
+    done
+    [[ -n "$SOURCE_VERSION" ]] || die "Cannot identify the installed kernel source package for $KVER"
 
-say "$STEP" "Using Raspberry Pi kernel branch: $KBRANCH"
+    SOURCE_PACKAGE="linux-source-$KSERIES"
+    SOURCE_DEB="${SOURCE_PACKAGE}_${SOURCE_VERSION#*:}_all.deb"
+    mkdir "$BUILD_DIR/source-package"
+    say "$STEP" "Using $SOURCE_PACKAGE version $SOURCE_VERSION"
+    if ! (cd "$BUILD_DIR/source-package" && apt-get download "$SOURCE_PACKAGE=$SOURCE_VERSION"); then
+        [[ "$SOURCE_VERSION" == *+rpt* ]] ||
+            die "Exact source package unavailable: $SOURCE_PACKAGE=$SOURCE_VERSION"
+        say "$STEP" "Fetching the same version from the Raspberry Pi package archive"
+        wget -nv -O "$BUILD_DIR/source-package/$SOURCE_DEB" \
+            "https://archive.raspberrypi.com/debian/pool/main/l/linux/$SOURCE_DEB" ||
+            die "Exact source package unavailable: $SOURCE_PACKAGE=$SOURCE_VERSION"
+    fi
 
-wget -nv -O "$BUILD_DIR/adin1110.c" "$BASE_URL/adin1110.c"
+    deb="$BUILD_DIR/source-package/$SOURCE_DEB"
+    # APT escapes an epoch colon in its download filenames.
+    if [[ ! -f "$deb" && "$SOURCE_VERSION" == *:* ]]; then
+        deb="$BUILD_DIR/source-package/${SOURCE_PACKAGE}_${SOURCE_VERSION/:/%3a}_all.deb"
+    fi
+    [[ "$(dpkg-deb -f "$deb" Package)" == "$SOURCE_PACKAGE" &&
+       "$(dpkg-deb -f "$deb" Version)" == "$SOURCE_VERSION" ]] ||
+        die "Downloaded source package does not match $KVER"
+
+    dpkg-deb -x "$deb" "$BUILD_DIR/source-package/extracted"
+    tar -xJOf "$BUILD_DIR/source-package/extracted/usr/src/$SOURCE_PACKAGE.tar.xz" \
+        --wildcards "*/$DRIVER_PATH" > "$SOURCE_FILE"
+    [[ -s "$SOURCE_FILE" ]] || die "Missing $DRIVER_PATH in $SOURCE_PACKAGE=$SOURCE_VERSION"
+    rm -rf "$BUILD_DIR/source-package"
+fi
 
 STEP="STEP3b"
 
