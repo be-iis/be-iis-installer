@@ -72,21 +72,23 @@ def main():
             "when deselected."
         )
 
-    import spidev
-
     devices = {}
+    device = args.chip
     try:
+        import spidev
+
         for slot, spec in detected.items():
-            dev = Path(f"/dev/spidev0.{spec['cs']}")
-            if not dev.exists():
-                raise RuntimeError(f"{slot}: missing {dev}; check the ADC overlay")
+            device = f"/dev/spidev0.{spec['cs']}"
+            if not Path(device).exists():
+                raise RuntimeError(f"{slot}: missing {device}; check the ADC overlay")
             spi = spidev.SpiDev()
-            spi.open(0, spec["cs"])
             devices[slot] = spi
+            spi.open(0, spec["cs"])
             spi.mode = args.mode
             spi.max_speed_hz = args.speed
             spi.bits_per_word = 8
 
+        device = args.chip
         busy_offsets = [spec["busy"] for spec in detected.values()]
         with request_adc_gpio(args.chip, busy_offsets, "beiis-ads8686s-test") as (trigger, busy):
             print(f"Reading {len(detected)} ADC HAT(s); shared CONVST=GPIO23")
@@ -97,13 +99,24 @@ def main():
                 time.sleep(0.002)
                 parts = []
                 for slot, spec in detected.items():
+                    device = f"/dev/spidev0.{spec['cs']}"
                     rx = devices[slot].xfer2([0, 0, 0, 0])
                     a = (rx[0] << 8) | rx[1]
                     b = (rx[2] << 8) | rx[3]
+                    device = args.chip
                     busy_level = int(busy(spec["busy"]))
                     parts.append(f"{slot}: A=0x{a:04X} B=0x{b:04X} BUSY={busy_level}")
                 print(f"{index:02d} | " + " | ".join(parts))
                 time.sleep(0.05)
+    except PermissionError as exc:
+        denied = exc.filename or device
+        group = "spi" if device.startswith("/dev/spidev") else "gpio"
+        parser.exit(1, f"Cannot access {denied}: permission denied. "
+                    f"Run with sudo or ask an administrator for access via the {group} group.\n")
+    except ImportError as exc:
+        parser.exit(1, f"ADC test failed: {exc}. Install python3-spidev and python3-libgpiod.\n")
+    except (OSError, RuntimeError) as exc:
+        parser.exit(1, f"ADC test failed: {exc}\n")
     finally:
         for spi in devices.values():
             spi.close()

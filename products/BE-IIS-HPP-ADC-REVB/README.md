@@ -62,3 +62,23 @@ driver is unnecessary.
    sampled after the conversion. For both diagnostic and profile capture,
    specify `--chip` if the header GPIO controller differs from
    `/dev/gpiochip0`.
+
+## Run the examples without sudo
+
+Check the device groups for your slot and GPIO controller. For position I
+with the default GPIO controller, run:
+
+```sh
+ls -l /dev/spidev0.0 /dev/gpiochip0
+id -nG
+```
+
+On Raspberry Pi OS, when the devices are writable by the `spi` and `gpio`
+groups respectively, an administrator can add your login to both groups:
+
+```sh
+sudo usermod -aG spi,gpio "$USER"
+```
+
+Log out and back in before running `python3 test_ads8686s.py`. Discovery at
+positions II and III also requires read access to the HAT EEPROM in sysfs.
