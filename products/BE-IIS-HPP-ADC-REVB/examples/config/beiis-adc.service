@@ -1,0 +1,21 @@
+[Unit]
+Description=BE-IIS ADC example capture and local web interface
+After=local-fs.target be-iis-hatpp.service
+
+[Service]
+Type=simple
+WorkingDirectory=/opt/beiis-adc
+StateDirectory=beiis-adc
+Environment=PYTHONDONTWRITEBYTECODE=1
+EnvironmentFile=-/etc/default/beiis-adc
+ExecStart=/usr/bin/python3 /opt/beiis-adc/adc_web.py --profiles /etc/beiis-adc/profiles --results /var/lib/beiis-adc --autostart example $ADC_OPTIONS
+Restart=on-failure
+RestartSec=3
+NoNewPrivileges=yes
+ProtectSystem=strict
+ProtectHome=yes
+PrivateTmp=yes
+ReadWritePaths=/etc/beiis-adc/profiles
+
+[Install]
+WantedBy=multi-user.target

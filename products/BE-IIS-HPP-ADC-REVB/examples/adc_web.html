@@ -1,0 +1,274 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>BE-IIS ADC Capture</title>
+<style>
+:root {
+  color-scheme: light;
+  --brand: #003b60;
+  --link: #075a88;
+  --accent: #fb8b24;
+  --page: #f5f8fa;
+  --paper: #edf4f8;
+  --hover: #e7f0f5;
+  --line: #d9e5ec;
+  --ink: #283f50;
+  --muted: #506a7c;
+  --control-border: #7c94a6;
+  font: 16px/1.5 system-ui, sans-serif;
+  color: var(--ink);
+  background: var(--page);
+}
+body { max-width: 1150px; margin: auto; padding: 28px; }
+header, section { background: #fff; border: 1px solid var(--line); border-radius: 8px; }
+header {
+  background: var(--brand);
+  border-color: var(--brand);
+  border-bottom: 3px solid var(--accent);
+  margin-bottom: 18px;
+  padding: 16px 20px;
+}
+h1, h2 { margin: 0 0 12px; color: var(--brand); line-height: 1.2; }
+h1 { color: #fff; font-size: clamp(1.4rem, 3vw, 1.85rem); margin-bottom: 4px; }
+h2 { font-size: 1.1rem; }
+#state { color: var(--paper); font-size: .9rem; }
+section { min-width: 0; padding: 18px; }
+.layout { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.45fr); gap: 18px; }
+.layout + .layout { margin-top: 18px; }
+.controls { display: flex; flex-wrap: wrap; gap: 10px; align-items: center; margin: 12px 0; }
+label { display: inline-flex; align-items: center; gap: 6px; max-width: 100%; }
+input, button, select, textarea {
+  font: inherit;
+  border: 1px solid var(--control-border);
+  border-radius: 5px;
+  background: #fff;
+  color: inherit;
+  padding: 7px;
+  min-width: 0;
+}
+input[type=number] { width: 75px; }
+textarea {
+  width: 100%;
+  box-sizing: border-box;
+  min-height: 170px;
+  background: var(--paper);
+  font: 14px/1.5 monospace;
+}
+button { cursor: pointer; }
+button:not(:disabled):hover { background: var(--hover); }
+button:disabled { opacity: .55; cursor: default; }
+.primary { background: var(--link); color: #fff; border-color: var(--link); font-weight: 650; }
+.primary:not(:disabled):hover { background: var(--brand); border-color: var(--brand); }
+:focus-visible {
+  outline: 2px solid var(--brand);
+  outline-offset: 2px;
+  box-shadow: 0 0 0 2px var(--accent);
+}
+canvas { display: block; width: 100%; height: 280px; background: var(--paper); border-radius: 5px; }
+a { color: var(--link); }
+output { display: block; color: #8e4135; min-height: 1.4em; }
+ul { padding-left: 20px; overflow-wrap: anywhere; }
+.results { max-height: 220px; overflow: auto; }
+table { width: 100%; border-collapse: collapse; margin-top: 10px; }
+th, td { text-align: left; border-bottom: 1px solid var(--line); padding: 6px; overflow-wrap: anywhere; }
+th { color: var(--muted); }
+@media (max-width: 780px) { .layout { grid-template-columns: minmax(0, 1fr); } body { padding: 16px; } }
+</style>
+<header><h1>BE-IIS ADC Capture</h1><div id="state" role="status"></div></header>
+<main>
+<div class="layout">
+<section>
+<h2>Profiles</h2>
+<div class="controls">
+<label>Open <select id="profiles"></select></label>
+<button id="load">Load</button>
+</div>
+<div class="controls">
+<label>Name <input id="profile" maxlength="64" value="example"></label>
+<button id="save">Save CSV</button>
+</div>
+<label for="csv">Channel configuration (CSV)</label>
+<textarea id="csv" spellcheck="false">slot,channel,name,enabled,range_v
+I,A0,Sensor A,1,10
+I,B0,Sensor B,1,5
+</textarea>
+<div class="controls">
+<label>Scans <input id="scans" type="number" min="0" step="1" value="40"></label>
+<label>Interval (s) <input id="interval" type="number" min="0.05" step="0.05" value="0.25"></label>
+</div>
+<div>Use 0 scans for continuous capture.</div>
+<div class="controls">
+<button class="primary" id="start">Save &amp; start</button>
+<button id="stop" disabled>Stop</button>
+</div>
+<output id="message" role="alert"></output>
+</section>
+<section>
+<h2>Live voltage</h2>
+<canvas id="plot" role="img" aria-label="Recent measured voltage over time"></canvas>
+<table><thead><tr><th>Input</th><th>Name</th><th>Volts</th><th>Raw</th></tr></thead><tbody id="latest"></tbody></table>
+</section>
+</div>
+<div class="layout">
+<section><h2>Detected HATs</h2><button id="discover">Refresh</button><ul id="hats"></ul></section>
+<section><h2>Capture files</h2><a href="/metrics">Prometheus metrics</a><ul id="results" class="results"></ul></section>
+</div>
+</main>
+<script>
+"use strict";
+const el = id => document.getElementById(id);
+const theme = getComputedStyle(document.documentElement);
+const plotLabel = theme.getPropertyValue("--muted").trim();
+const plotGrid = theme.getPropertyValue("--control-border").trim();
+const colors = [theme.getPropertyValue("--link").trim(), "#a54a10", "#7155a2", "#687615", "#a84066", "#167568"];
+const urlFor = (route, name) => route + "?name=" + encodeURIComponent(name);
+async function request(route, data) {
+  const result = await fetch(route, data === undefined ? {} : {
+    method: "POST", headers: {"Content-Type":"application/json", "X-ADC-Request":"1"},
+    body: JSON.stringify(data)
+  });
+  const body = await result.json();
+  if (!result.ok) throw new Error(body.error);
+  return body;
+}
+function list(id, items, create) {
+  el(id).replaceChildren(...items.map(create));
+}
+async function profiles() {
+  const selected = el("profile").value;
+  list("profiles", await request("/api/profiles"), name => new Option(name, name));
+  if (Array.from(el("profiles").options).some(option => option.value === selected))
+    el("profiles").value = selected;
+}
+async function load() {
+  const name = el("profiles").value;
+  if (!name) return;
+  el("csv").value = (await request(urlFor("/api/profile", name))).csv;
+  el("profile").value = name;
+}
+async function save() {
+  await request("/api/profile", {name:el("profile").value, csv:el("csv").value});
+  await profiles();
+}
+async function discover() {
+  list("hats", Object.entries(await request("/api/hats")), ([slot, hat]) => {
+    const item = document.createElement("li");
+    item.textContent = slot + " · " + (hat.product || "Not detected") + " (" + hat.source + ")";
+    return item;
+  });
+}
+async function results(activeFile) {
+  list("results", await request("/api/results"), name => {
+    const item = document.createElement("li");
+    const link = document.createElement("a");
+    link.textContent = name;
+    link.href = urlFor("/result", name);
+    item.append(link);
+    if (name !== activeFile) {
+      const wave = document.createElement("a");
+      wave.textContent = "VCD";
+      wave.href = urlFor("/waveform", name);
+      item.append(" · ", wave);
+    }
+    return item;
+  });
+}
+function draw(rows) {
+  const canvas = el("plot");
+  const width = canvas.clientWidth;
+  const height = canvas.clientHeight;
+  const pixelRatio = devicePixelRatio || 1;
+  canvas.width = width * pixelRatio;
+  canvas.height = height * pixelRatio;
+  const ctx = canvas.getContext("2d");
+  ctx.scale(pixelRatio, pixelRatio);
+  ctx.font = "12px system-ui";
+  const start = rows[0]?.elapsed_s ?? 0;
+  const end = Math.max(rows.at(-1)?.elapsed_s ?? 0, start + 0.001);
+  const range = Math.max(2.5, ...rows.map(row => row.range_v));
+  const x = value => 45 + (width - 57) * (value - start) / (end - start);
+  const y = value => 12 + (height - 37) * (range - value) / (2 * range);
+  for (const level of [-range, -range / 2, 0, range / 2, range]) {
+    ctx.fillStyle = plotLabel;
+    ctx.fillText(level + " V", 4, y(level) + 4);
+    ctx.strokeStyle = plotGrid;
+    ctx.beginPath(); ctx.moveTo(x(start), y(level)); ctx.lineTo(x(end), y(level)); ctx.stroke();
+  }
+  ctx.fillText(start.toFixed(2) + " s", x(start), height - 6);
+  ctx.textAlign = "right";
+  ctx.fillText(end.toFixed(2) + " s", x(end), height - 6);
+  const traces = new Map();
+  for (const row of rows) {
+    const key = row.slot + "/" + row.channel;
+    if (!traces.has(key)) traces.set(key, []);
+    traces.get(key).push(row);
+  }
+  let index = 0;
+  const traceColors = new Map();
+  for (const [key, trace] of traces) {
+    const color = colors[index++ % colors.length];
+    traceColors.set(key, color);
+    ctx.strokeStyle = ctx.fillStyle = color;
+    ctx.beginPath();
+    trace.forEach((row, i) => {
+      const px = x(row.elapsed_s), py = y(row.volts);
+      if (i) ctx.lineTo(px, py); else ctx.moveTo(px, py);
+    });
+    ctx.stroke();
+    const last = trace.at(-1);
+    ctx.fillRect(x(last.elapsed_s) - 2, y(last.volts) - 2, 4, 4);
+  }
+  return traceColors;
+}
+let lastRun = "";
+async function live() {
+  const view = await request("/api/live");
+  el("state").textContent = (view.simulated ? "Simulation" : "Hardware") + " · " +
+    view.status + (view.profile ? " · " + view.profile : "") + (view.error ? " · " + view.error : "");
+  el("start").disabled = ["running", "stopping"].includes(view.status);
+  el("stop").disabled = view.status !== "running";
+  const traceColors = draw(view.rows);
+  list("latest", view.latest, row => {
+    const tr = document.createElement("tr");
+    const key = row.slot + "/" + row.channel;
+    for (const value of [key, row.name, row.volts.toFixed(5),
+                        "0x" + row.raw.toString(16).toUpperCase().padStart(4, "0")])
+      tr.insertCell().textContent = value;
+    tr.cells[0].style.color = traceColors.get(key) || "";
+    return tr;
+  });
+  const run = String(view.file) + view.status;
+  if (run !== lastRun) {
+    await results(["running", "stopping"].includes(view.status) ? view.file : null);
+    lastRun = run;
+  }
+}
+function bind(id, action) {
+  el(id).addEventListener("click", async () => {
+    el("message").textContent = "";
+    try { await action(); }
+    catch (err) { el("message").textContent = err.message; }
+  });
+}
+bind("load", load);
+bind("save", async () => { await save(); el("message").textContent = "Profile saved"; });
+bind("start", async () => {
+  if (!el("scans").reportValidity() || !el("interval").reportValidity() ||
+      !el("scans").value || !el("interval").value) return;
+  await save();
+  await request("/api/start", {name:el("profile").value, scans:Number(el("scans").value),
+                                interval:Number(el("interval").value)});
+  await live();
+});
+bind("stop", () => request("/api/stop", {}));
+bind("discover", discover);
+Promise.all([profiles().then(load), discover()]).catch(err => el("message").textContent = err.message);
+async function poll() {
+  try { await live(); }
+  catch (err) { el("state").textContent = "Connection error · " + err.message; }
+  setTimeout(poll, 1000);
+}
+poll();
+</script>
+</html>

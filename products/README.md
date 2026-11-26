@@ -12,6 +12,7 @@ The product folders in this directory provide the software integration layer for
 
 Supported or prepared product directories include:
 
+* [**BE-IIS-HPP-ADC-REVB**](BE-IIS-HPP-ADC-REVB/README.md) — 16-bit ADC HAT++ with Raspberry Pi overlays and Python examples.
 * **BE-IIS-HPP-CAN-FD-SIC-REVB**: CAN FD SIC industrial interface HAT++.
 * **BE-IIS-HPP-LAN-REVB**: Isolated 10/100 Mbit/s Ethernet HAT++.
 * **BE-IIS-HPP-MODBUS-REVB**: Dual RS-485 / Modbus industrial interface HAT++.

@@ -1,0 +1,5 @@
+slot,channel,name,enabled,range_v
+I,A0,Sensor A,1,10
+I,B0,Sensor B,1,5
+I,A1,Spare A1,0,2.5
+I,B1,Spare B1,0,2.5
