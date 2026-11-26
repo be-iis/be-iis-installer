@@ -104,7 +104,7 @@ After verifying manual capture, install the example files:
 
 ```sh
 sudo install -d /opt/beiis-adc /etc/beiis-adc/profiles
-sudo install -m 644 adc_capture.py adc_wave.py adc_web.py adc_web.html test_ads8686s.py /opt/beiis-adc/
+sudo install -m 644 adc_capture.py adc_gpio.py adc_wave.py adc_web.py adc_web.html test_ads8686s.py /opt/beiis-adc/
 sudo install -m 644 profiles/example.csv /etc/beiis-adc/profiles/
 sudo install -m 644 config/beiis-adc.service /etc/systemd/system/
 ```

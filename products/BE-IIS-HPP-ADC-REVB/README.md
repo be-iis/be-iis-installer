@@ -44,12 +44,11 @@ driver is unnecessary.
    directory and review the overlay service log with
    `journalctl -b -u be-iis-hatpp.service`.
 
-3. Install the dependencies for hardware capture. The GPIO bindings must
-   support the libgpiod Python v2 API.
+3. Install the dependencies for hardware capture. The examples support libgpiod
+   Python v1 and v2.
 
    ```sh
    sudo apt install python3-spidev python3-libgpiod
-   python3 -c "from gpiod import request_lines"
    ```
 
 4. Connect a known input within the configured range. From

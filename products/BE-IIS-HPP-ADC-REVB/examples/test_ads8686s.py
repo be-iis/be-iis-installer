@@ -5,6 +5,8 @@ from pathlib import Path
 import re
 import time
 
+from adc_gpio import request_adc_gpio
+
 SLOTS = {
     "I": {"addresses": (0x50,), "cs": 0, "busy": 6},
     "II": {"addresses": (0x60, 0x74), "cs": 1, "busy": 5},
@@ -70,8 +72,6 @@ def main():
             "when deselected."
         )
 
-    import gpiod
-    from gpiod.line import Direction, Value
     import spidev
 
     devices = {}
@@ -87,26 +87,21 @@ def main():
             spi.max_speed_hz = args.speed
             spi.bits_per_word = 8
 
-        lines = {23: gpiod.LineSettings(
-            direction=Direction.OUTPUT, output_value=Value.INACTIVE)}
-        for spec in detected.values():
-            lines[spec["busy"]] = gpiod.LineSettings(direction=Direction.INPUT)
-
-        with gpiod.request_lines(args.chip, consumer="beiis-ads8686s-test",
-                                 config=lines) as gpio:
+        busy_offsets = [spec["busy"] for spec in detected.values()]
+        with request_adc_gpio(args.chip, busy_offsets, "beiis-ads8686s-test") as (trigger, busy):
             print(f"Reading {len(detected)} ADC HAT(s); shared CONVST=GPIO23")
             for index in range(args.samples):
-                gpio.set_value(23, Value.ACTIVE)
+                trigger(True)
                 time.sleep(0.001)
-                gpio.set_value(23, Value.INACTIVE)
+                trigger(False)
                 time.sleep(0.002)
                 parts = []
                 for slot, spec in detected.items():
                     rx = devices[slot].xfer2([0, 0, 0, 0])
                     a = (rx[0] << 8) | rx[1]
                     b = (rx[2] << 8) | rx[3]
-                    busy = int(gpio.get_value(spec["busy"]) == Value.ACTIVE)
-                    parts.append(f"{slot}: A=0x{a:04X} B=0x{b:04X} BUSY={busy}")
+                    busy_level = int(busy(spec["busy"]))
+                    parts.append(f"{slot}: A=0x{a:04X} B=0x{b:04X} BUSY={busy_level}")
                 print(f"{index:02d} | " + " | ".join(parts))
                 time.sleep(0.05)
     finally:

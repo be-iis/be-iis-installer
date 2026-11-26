@@ -13,6 +13,7 @@ from threading import Event
 import time
 from uuid import uuid4
 
+from adc_gpio import request_adc_gpio
 from test_ads8686s import SLOTS, read_product
 
 FIELDS = ("slot", "channel", "name", "enabled", "range_v")
@@ -116,16 +117,12 @@ def hardware(channels, chip, mode, speed, shared_miso):
         raise RuntimeError("Multiple ADC HATs detected. Confirm MISO tri-state on every "
                            "board before using --shared-miso-safe.")
 
-    import gpiod
-    from gpiod.line import Direction, Value
     import spidev
 
-    lines = {23: gpiod.LineSettings(direction=Direction.OUTPUT, output_value=Value.INACTIVE)}
-    for slot in wanted:
-        lines[SLOTS[slot]["busy"]] = gpiod.LineSettings(direction=Direction.INPUT)
+    busy_offsets = [SLOTS[slot]["busy"] for slot in wanted]
     with ExitStack() as stack:
         # Acquire CONVST before any SPI writes to exclude another capture process.
-        gpio = stack.enter_context(gpiod.request_lines(chip, consumer="beiis-adc", config=lines))
+        trigger, busy = stack.enter_context(request_adc_gpio(chip, busy_offsets, "beiis-adc"))
         devices = {}
         for slot in sorted(wanted):
             spi = spidev.SpiDev()
@@ -159,13 +156,13 @@ def hardware(channels, chip, mode, speed, shared_miso):
             # Timestamp the trigger after all channel-selection transfers.
             timestamp = datetime.now(timezone.utc)
             triggered = time.monotonic()
-            gpio.set_value(23, Value.ACTIVE)
+            trigger(True)
             time.sleep(0.001)
-            gpio.set_value(23, Value.INACTIVE)
+            trigger(False)
             time.sleep(0.002)
             results = {}
             for slot in selection:
-                if gpio.get_value(SLOTS[slot]["busy"]) == Value.ACTIVE:
+                if busy(SLOTS[slot]["busy"]):
                     raise RuntimeError(f"Slot {slot}: BUSY stayed active")
                 data = bytes(devices[slot].xfer2([0, 0, 0, 0]))
                 results[slot] = (int.from_bytes(data[:2], "big"),
