@@ -23,6 +23,10 @@ DRIVER_BUILDS = {
     "BE-IIS-HPP-T1L-REVB": ("adin1110", ["adin1110"]),
 }
 T1S_PRODUCTS = {"BE-IIS-HPP-T1S-ADI-REVA": "adi", "BE-IIS-HPP-T1S-ON-REVA": "onsemi", "BE-IIS-HPP-T1S-REVB": "microchip"}
+SHARED_DRIVER_OWNER = {
+    "BE-IIS-HPP-MODBUS-REVB": "BE-IIS-HPP-UART-REVB",
+    "BE-IIS-HPP-2T1L-REVA": "BE-IIS-HPP-T1L-REVB",
+}
 TC6_STACK = "OA-TC6 shared driver stack"
 
 def have_outputs(directory, filenames):
@@ -63,6 +67,9 @@ def discover_tasks():
         # A directory left behind by a Git rename can contain ignored build
         # artifacts even after git pull. Never rediscover the retired product.
         if key == "BE-IIS-HPP-T1S-ONSEMI-REVA":
+            continue
+        if key == "BE-IIS-HPP-SPE-NOISE":
+            tasks[key] = (key, [])
             continue
         steps = []
         if key in DRIVER_BUILDS:
@@ -189,7 +196,7 @@ def main():
     args = parser.parse_args()
     if args.list:
         for key, (name, steps) in TASKS.items():
-            extra = ["Kernel module build"] if key in PRODUCT_MODULES else []
+            extra = ["Kernel module build"] if SHARED_DRIVER_OWNER.get(key, key) in PRODUCT_MODULES else []
             extra += ["Shared T1S build/check"] if key in T1S_PRODUCTS else []
             labels = extra + [x[0] for x in steps if not x[0].endswith("native kernel driver check")]
             print(f"{key}: " + (", ".join(labels) if labels else "no build target (skipped)"))
@@ -211,9 +218,11 @@ def main():
         plans[TC6_STACK] = [("Independent OA-TC6 provider", None)]
     for key in product_selected:
         plans[key] = []
-        command = product_build_command(key, args.rebuild)
-        if command:
-            plans[key].append(("Kernel module build", command))
+        owner = SHARED_DRIVER_OWNER.get(key, key)
+        if owner == key or owner not in product_selected:
+            command = product_build_command(owner, args.rebuild)
+            if command:
+                plans[key].append(("Kernel module build", command))
         for label, command in TASKS[key][1]:
             # Native module availability is not a build target. The module
             # builder above is authoritative for T1L; keep overlays.

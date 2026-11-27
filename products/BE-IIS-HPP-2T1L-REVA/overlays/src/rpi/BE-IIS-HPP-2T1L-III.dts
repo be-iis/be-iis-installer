@@ -47,9 +47,9 @@
 
 				spi-max-frequency = <24500000>;
 				
-				#address-cells = <1>;
-				#size-cells = <0>;
 				status = "okay";
+
+#include "adin2111-mdio.dtsi"
 			};
 		};
 	};

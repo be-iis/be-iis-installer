@@ -105,6 +105,7 @@ require_command bc
 require_command flex
 require_command bison
 require_command sed
+require_command patch
 require_command "${CROSS_COMPILE}gcc"
 
 mkdir -p \
@@ -133,6 +134,8 @@ say "STEP2" "Fetching ADIN1110 source"
 BASE_URL="https://raw.githubusercontent.com/raspberrypi/linux/${KERNEL_BRANCH}/drivers/net/ethernet/adi"
 
 wget -q -O "$MODULE_SRC_DIR/adin1110.c" "$BASE_URL/adin1110.c"
+wget -q -O "$MODULE_SRC_DIR/adin1100.c" "https://raw.githubusercontent.com/raspberrypi/linux/${KERNEL_BRANCH}/drivers/net/phy/adin1100.c"
+patch -d "$MODULE_SRC_DIR" -p0 --batch --forward --fuzz=0 < "$REPO_ROOT/products/BE-IIS-HPP-2T1L-REVA/files/adin2111-mdio-dt.patch"
 
 #--------------------------------------------------------------#
 # Step 3: Apply compatibility patch
@@ -150,7 +153,7 @@ sed -i '/offload_fwd_mark = port_priv->priv->forwarding;/c\
 say "STEP4" "Creating module Makefile"
 
 cat > "$MODULE_SRC_DIR/Makefile" <<'EOF'
-obj-m := adin1110.o
+obj-m := adin1110.o adin1100.o
 EOF
 
 #--------------------------------------------------------------#
@@ -188,19 +191,12 @@ make -C "$LINUX_SRC_DIR" \
 #--------------------------------------------------------------#
 say "STEP7" "Postprocessing artefacts"
 
-[[ -f "$MODULE_BUILD_DIR/${MODULE_NAME}.ko" ]] || die "${MODULE_NAME}.ko was not created"
-
-mkdir -p "$TARGET_DIR"
-mkdir -p "$MODULE_OUT_DIR"
-
-cp "$MODULE_BUILD_DIR/${MODULE_NAME}.ko" \
-   "$TARGET_DIR/${MODULE_NAME}.ko"
-
-cp "$MODULE_BUILD_DIR/${MODULE_NAME}.ko" \
-   "$MODULE_OUT_DIR/${MODULE_NAME}-${ARCH}-${KERNEL_BRANCH}.ko"
-
-say "STEP7" "Created:"
-say "STEP7" "  $TARGET_DIR/${MODULE_NAME}.ko"
-say "STEP7" "  $MODULE_OUT_DIR/${MODULE_NAME}-${ARCH}-${KERNEL_BRANCH}.ko"
+mkdir -p "$TARGET_DIR" "$MODULE_OUT_DIR"
+for module in adin1110 adin1100; do
+    [[ -f "$MODULE_BUILD_DIR/$module.ko" ]] || die "$module.ko was not created"
+    cp "$MODULE_BUILD_DIR/$module.ko" "$TARGET_DIR/$module.ko"
+    cp "$MODULE_BUILD_DIR/$module.ko" "$MODULE_OUT_DIR/$module-${ARCH}-${KERNEL_BRANCH}.ko"
+    say "STEP7" "Created $TARGET_DIR/$module.ko"
+done
 
 say "STEP7" "Done"

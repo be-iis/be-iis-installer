@@ -82,6 +82,8 @@ def restore_files(folder, manifest):
     if manifest["kernel"] != KVER:
         raise RuntimeError("Backup kernel does not match running kernel")
     known_modules = {path.stem for path in module_paths(ROOT / "build/t1s-unified", True)}
+    # Older full-install backups also contain the former SPE-NOISE modules.
+    known_modules.update(("fpga-mgr", "fpga-bridge", "fpga-region", "of-fpga-region", "machxo2-spi"))
     if not manifest["files"].keys() <= known_modules:
         raise RuntimeError("Unknown module in backup manifest")
     for module, entry in manifest["files"].items():

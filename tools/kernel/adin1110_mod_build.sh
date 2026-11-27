@@ -69,6 +69,8 @@ BASE_URL="https://raw.githubusercontent.com/raspberrypi/linux/${KBRANCH}/drivers
 say "$STEP" "Using Raspberry Pi kernel branch: $KBRANCH"
 
 wget -nv -O "$BUILD_DIR/adin1110.c" "$BASE_URL/adin1110.c"
+wget -nv -O "$BUILD_DIR/adin1100.c" "https://raw.githubusercontent.com/raspberrypi/linux/${KBRANCH}/drivers/net/phy/adin1100.c"
+patch -d "$BUILD_DIR" -p0 --batch --forward --fuzz=0 < "$REPO_ROOT/products/BE-IIS-HPP-2T1L-REVA/files/adin2111-mdio-dt.patch"
 
 STEP="STEP3b"
 
@@ -102,13 +104,14 @@ fi
 STEP="STEP4"
 say "$STEP" "Creating Makefile"
 
-printf 'obj-m := adin1110.o\n\nall:\n\t$(MAKE) -C /lib/modules/$(shell uname -r)/build M=$(PWD) modules\n\nclean:\n\t$(MAKE) -C /lib/modules/$(shell uname -r)/build M=$(PWD) clean\n' > "$BUILD_DIR/Makefile"
+printf 'obj-m := adin1110.o adin1100.o\n\nall:\n\t$(MAKE) -C /lib/modules/$(shell uname -r)/build M=$(PWD) modules\n\nclean:\n\t$(MAKE) -C /lib/modules/$(shell uname -r)/build M=$(PWD) clean\n' > "$BUILD_DIR/Makefile"
 
 STEP="STEP5"
 say "$STEP" "Building module"
 
 make -C "$KDIR" M="$BUILD_DIR" modules
 
+[ -f "$BUILD_DIR/adin1100.ko" ] || die "adin1100.ko was not created"
 [ -f "$BUILD_DIR/adin1110.ko" ] || die "adin1110.ko was not created"
 
 if [[ "${BEIIS_BUILD_ONLY:-0}" == "1" ]]; then
@@ -120,6 +123,7 @@ STEP="STEP6"
 say "$STEP" "Installing module"
 
 sudo install -D -m 644 "$BUILD_DIR/adin1110.ko" "/lib/modules/$KVER/updates/adin1110.ko"
+sudo install -D -m 644 "$BUILD_DIR/adin1100.ko" "/lib/modules/$KVER/updates/adin1100.ko"
 sudo depmod "$KVER"
 
 STEP="STEP7"

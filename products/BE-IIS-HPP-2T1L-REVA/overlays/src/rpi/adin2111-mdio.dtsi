@@ -1,0 +1,14 @@
+mdio {
+	#address-cells = <1>;
+	#size-cells = <0>;
+
+	ethernet-phy@1 {
+		reg = <1>;
+		phy-10base-t1l-2.4vpp = /bits/ 8 <1>;
+	};
+
+	ethernet-phy@2 {
+		reg = <2>;
+		phy-10base-t1l-2.4vpp = /bits/ 8 <1>;
+	};
+};

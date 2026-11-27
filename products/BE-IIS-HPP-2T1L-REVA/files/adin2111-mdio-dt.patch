@@ -1,0 +1,19 @@
+--- adin1110.c
++++ adin1110.c
+@@ -21 +21,2 @@
+-#include <linux/netdevice.h>
++#include <linux/netdevice.h>
++#include <linux/of_mdio.h>
+@@ -512 +513,2 @@ static int adin1110_register_mdiobus(struct adin1110_priv *priv,
+-	struct mii_bus *mii_bus;
++	struct device_node *mdio;
++	struct mii_bus *mii_bus;
+@@ -530 +532,7 @@ static int adin1110_register_mdiobus(struct adin1110_priv *priv,
+-	ret = devm_mdiobus_register(dev, mii_bus);
++	mdio = of_get_child_by_name(dev_of_node(dev), "mdio");
++	/* Older BE-IIS overlays used non-PHY compatibles on this bus. */
++	if (!mdio || of_device_is_compatible(mdio, "adi,adin2111-mdio"))
++		ret = devm_mdiobus_register(dev, mii_bus);
++	else
++		ret = devm_of_mdiobus_register(dev, mii_bus, mdio);
++	of_node_put(mdio);

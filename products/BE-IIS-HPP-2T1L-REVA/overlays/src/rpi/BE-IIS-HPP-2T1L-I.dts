@@ -66,9 +66,9 @@
 				/* optional fixed MAC address */
 				mac-address = [ 02 00 BB 00 00 02 ]; 
 
-				#address-cells = <1>;
-				#size-cells = <0>;
 				status = "okay";
+
+#include "adin2111-mdio.dtsi"
 
 			};
 		};

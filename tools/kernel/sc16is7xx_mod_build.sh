@@ -64,6 +64,7 @@ say "$STEP" "Downloading sources"
 BASE_URL="https://raw.githubusercontent.com/raspberrypi/linux/rpi-${KVER%%.*}.$(echo "$KVER" | cut -d. -f2).y/drivers/tty/serial"
 
 wget -q -O "$BUILD_DIR/sc16is7xx.c"     "$BASE_URL/sc16is7xx.c"
+wget -q -O "$BUILD_DIR/sc16is7xx_i2c.c" "$BASE_URL/sc16is7xx_i2c.c"
 wget -q -O "$BUILD_DIR/sc16is7xx_spi.c" "$BASE_URL/sc16is7xx_spi.c"
 wget -q -O "$BUILD_DIR/sc16is7xx.h"     "$BASE_URL/sc16is7xx.h"
 
@@ -71,7 +72,7 @@ STEP="STEP4"
 say "$STEP" "Creating Makefile"
 
 cat > "$BUILD_DIR/Makefile" <<'EOF'
-obj-m := sc16is7xx.o sc16is7xx_spi.o
+obj-m := sc16is7xx.o sc16is7xx_i2c.o sc16is7xx_spi.o
 
 all:
 	$(MAKE) -C /lib/modules/$(shell uname -r)/build M=$(PWD) modules
@@ -86,6 +87,7 @@ say "$STEP" "Building modules"
 make -C "$KDIR" M="$BUILD_DIR" modules
 
 [ -f "$BUILD_DIR/sc16is7xx.ko" ] || die "sc16is7xx.ko was not created"
+[ -f "$BUILD_DIR/sc16is7xx_i2c.ko" ] || die "sc16is7xx_i2c.ko was not created"
 [ -f "$BUILD_DIR/sc16is7xx_spi.ko" ] || die "sc16is7xx_spi.ko was not created"
 
 if [[ "${BEIIS_BUILD_ONLY:-0}" == "1" ]]; then
@@ -97,6 +99,7 @@ STEP="STEP6"
 say "$STEP" "Installing modules"
 
 sudo install -D -m 644 "$BUILD_DIR/sc16is7xx.ko" "/lib/modules/$KVER/updates/sc16is7xx.ko"
+sudo install -D -m 644 "$BUILD_DIR/sc16is7xx_i2c.ko" "/lib/modules/$KVER/updates/sc16is7xx_i2c.ko"
 sudo install -D -m 644 "$BUILD_DIR/sc16is7xx_spi.ko" "/lib/modules/$KVER/updates/sc16is7xx_spi.ko"
 
 sudo depmod "$KVER"
@@ -105,4 +108,5 @@ STEP="STEP7"
 say "$STEP" "Done"
 say "$STEP" "Try loading with:"
 say "$STEP" "sudo modprobe sc16is7xx"
+say "$STEP" "sudo modprobe sc16is7xx_i2c"
 say "$STEP" "sudo modprobe sc16is7xx_spi"

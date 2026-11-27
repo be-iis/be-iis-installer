@@ -24,7 +24,7 @@ CPPFLAGS := \
 
 all: $(DTBOS)
 
-$(BUILD_ROOT)/%.dtbo: %.dts
+$(BUILD_ROOT)/%.dtbo: %.dts adin2111-mdio.dtsi
 	mkdir -p $(BUILD_ROOT)
 	$(CPP) $(CPPFLAGS) $< > $(BUILD_ROOT)/$*.tmp.dts
 	$(DTC) -@ -I dts -O dtb -o $@ $(BUILD_ROOT)/$*.tmp.dts
