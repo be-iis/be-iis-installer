@@ -12,6 +12,8 @@ import time
 from concurrent.futures import ThreadPoolExecutor
 from collections import deque
 
+from module_builds import PRODUCT_MODULES
+
 ROOT = Path(__file__).resolve().parents[1]
 KERNEL = os.uname().release
 # Do not execute arbitrary product install.sh scripts: many are placeholders,
@@ -22,21 +24,17 @@ DRIVER_BUILDS = {
 }
 T1S_PRODUCTS = {"BE-IIS-HPP-T1S-ADI-REVA": "adi", "BE-IIS-HPP-T1S-ON-REVA": "onsemi", "BE-IIS-HPP-T1S-REVB": "microchip"}
 TC6_STACK = "OA-TC6 shared driver stack"
-# A single independent worker owns each driver build directory.
-# Product tasks only build when outputs are missing, unless --rebuild is used.
-PRODUCT_MODULES = {
-    "BE-IIS-HPP-T1L-REVB": ("adin1110", "tools/kernel/adin1110_mod_build.sh", ("adin1110.ko",)),
-    "BE-IIS-HPP-UART-REVB": ("sc16is752", "tools/kernel/sc16is7xx_mod_build.sh", ("sc16is7xx.ko", "sc16is7xx_spi.ko")),
-    "BE-IIS-HPP-CAN-FD-SIC-REVB": ("mcp251xfd", "tools/kernel/mcp251xfd_mod_build.sh", ("mcp251xfd.ko",)),
-    "BE-IIS-HPP-LAN-REVB": ("ksz8851", "tools/kernel/ksz8851_mod_build.sh", ("ks8851.ko",)),
-    "BE-IIS-HPP-SPE-NOISE": ("machxo2-fpga-manager", "tools/kernel/machxo2_fpga_mgr_build.sh",
-                               ("fpga-mgr.ko", "fpga-bridge.ko", "fpga-region.ko", "of-fpga-region.ko", "machxo2-spi.ko")),
-}
-T1S_OUTPUTS = ("oa_tc6.ko", "lan865x.ko", "microchip_t1s.ko",
-               "adin1140.ko", "adin1140-phy.ko", "s2500.ko", "ncn26000.ko")
 
 def have_outputs(directory, filenames):
-    return all((ROOT / "build" / directory / name).is_file() for name in filenames)
+    for name in filenames:
+        module = ROOT / "build" / directory / name
+        if not module.is_file():
+            return False
+        info = subprocess.run(["modinfo", "-F", "vermagic", str(module)],
+                              capture_output=True, text=True)
+        if info.returncode or info.stdout.split()[:1] != [KERNEL]:
+            return False
+    return True
 
 def product_build_command(key, rebuild):
     if key not in PRODUCT_MODULES:

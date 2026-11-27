@@ -8,8 +8,7 @@ KERNEL_COMMON_HEADERS ?= /usr/src/linux-headers-$(shell uname -r | sed 's/-rpi-.
 CPP_INCLUDES := -I$(KERNEL_HEADERS)/include -I$(KERNEL_COMMON_HEADERS)/include -I.
 
 DTC_FLAGS := -@ -H epapr -Wno-unit_address_vs_reg
-# Build the canonical REVA overlays, not the duplicate short-name sources.
-DTS_FILES := $(sort $(wildcard BE-IIS-HPP-T1S-ADI-REVA-*.dts))
+DTS_FILES := $(addprefix BE-IIS-HPP-T1S-ADI-,I.dts II.dts III.dts)
 DTBO_FILES := $(patsubst %.dts,$(BUILD_DIR)/%.dtbo,$(DTS_FILES))
 
 all: $(DTBO_FILES)
