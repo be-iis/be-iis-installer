@@ -11,7 +11,7 @@ LIN interface HAT++ for Raspberry Pi.
 
 ## Status
 
-- Device Tree overlays: pending
+- Device Tree overlays: built and installed by the Raspberry Pi installer for instances I, II and III
 - Firmware bring-up: pending
 - Host communication test: pending
 - LIN communication test: pending
