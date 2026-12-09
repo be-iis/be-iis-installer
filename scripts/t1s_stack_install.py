@@ -13,7 +13,8 @@ import shutil
 import subprocess
 import sys
 
-from module_builds import PRODUCT_MODULES, T1S_OUTPUTS
+from check_t1s_stack import check_consumer, exports
+from module_builds import PRODUCT_MODULES, T1S_CONSUMERS, T1S_OUTPUTS, T1S_PRODUCTS
 
 ROOT = Path(__file__).resolve().parents[1]
 KVER = os.uname().release
@@ -43,7 +44,12 @@ def module_paths(build, include_products):
 
 
 def verify_build(build, paths):
-    run(sys.executable, str(ROOT / "scripts/check_t1s_stack.py"), str(build))
+    if all(build / name in paths for name in T1S_OUTPUTS):
+        run(sys.executable, str(ROOT / "scripts/check_t1s_stack.py"), str(build))
+    verify_kernel(paths)
+
+
+def verify_kernel(paths):
     for path in paths:
         if not path.is_file():
             raise RuntimeError(f"Missing {path}")
@@ -132,6 +138,74 @@ def stage(build, paths):
     print(f"Rollback (same running kernel): sudo python3 scripts/t1s_stack_install.py rollback {backup}")
 
 
+def stage_partial_t1s(build, groups):
+    available = exports(build / "Module.symvers")
+    provider = build / "oa_tc6.ko"
+    verify_kernel([provider])
+    paths = [provider]
+    ready = set()
+    for key in groups:
+        vendor = T1S_PRODUCTS[key]
+        pair = [build / (name + ".ko") for name in T1S_CONSUMERS[vendor]]
+        try:
+            verify_kernel(pair)
+            check_consumer(pair[0], available)
+        except (OSError, RuntimeError) as exc:
+            print(f"ERROR: {key}: {exc}", file=sys.stderr)
+            continue
+        paths.extend(pair)
+        ready.add(vendor)
+    if not ready:
+        raise RuntimeError("No compatible T1S MAC-PHY group to install")
+
+    # A new provider also affects drivers already on disk. Check any retained
+    # consumer before replacing it and the successful pairs in one transaction.
+    for vendor, (consumer, _) in T1S_CONSUMERS.items():
+        if vendor in ready:
+            continue
+        result = subprocess.run(["modinfo", "-k", KVER, "-F", "filename", consumer],
+                                env={**os.environ, "LC_ALL": "C"}, text=True, capture_output=True)
+        if result.returncode:
+            if "not found" in result.stderr.lower():
+                continue
+            raise RuntimeError(f"Cannot locate installed {consumer}: {result.stderr.strip()}")
+        check_consumer(Path(result.stdout.strip()), available)
+    stage(build, paths)
+    return len(ready) == len(groups)
+
+
+def stage_report(build, report_path):
+    report = json.loads(report_path.read_text())
+    if report["kernel"] != KVER:
+        raise ValueError(f"Build report does not match running kernel {KVER}")
+    groups = report["installable"]["module_groups"]
+    failed = False
+    partial_t1s = [key for key in groups if key in T1S_PRODUCTS]
+    if partial_t1s:
+        try:
+            failed = not stage_partial_t1s(build, partial_t1s)
+        except (OSError, RuntimeError) as exc:
+            print(f"ERROR: T1S ({', '.join(partial_t1s)}): {exc}", file=sys.stderr)
+            failed = True
+    for group in groups:
+        if group in T1S_PRODUCTS:
+            continue
+        if group == "t1s-unified":
+            paths = module_paths(build, False)
+        else:
+            directory, _, filenames = PRODUCT_MODULES[group]
+            paths = [ROOT / "build" / directory / name for name in filenames]
+        try:
+            print(f"Staging {group}", flush=True)
+            stage(build, paths)
+        except (OSError, RuntimeError) as exc:
+            print(f"ERROR: {group}: {exc}", file=sys.stderr)
+            failed = True
+    if not groups:
+        print("No successful module builds to stage.")
+    return 1 if failed else 0
+
+
 def rollback(folder):
     folder = folder.resolve()
     if BACKUPS.resolve() not in folder.parents:
@@ -148,7 +222,10 @@ def main():
     parser.add_argument("--build", type=Path, default=ROOT / "build/t1s-unified")
     parser.add_argument("--all-modules", action="store_true",
                         help="Include the product modules from the normal installer build")
+    parser.add_argument("--report", type=Path, help="Stage successful driver groups from this build report")
     args = parser.parse_args()
+    if args.report and (args.action != "stage" or args.all_modules):
+        parser.error("--report is only valid for stage without --all-modules")
     if (args.action == "rollback") != (args.backup is not None):
         parser.error("a backup directory is required only for rollback")
     build = args.build.resolve()
@@ -162,11 +239,13 @@ def main():
             BACKUPS.mkdir(parents=True, exist_ok=True)
             with (BACKUPS / ".install.lock").open("a") as lock:
                 fcntl.flock(lock, fcntl.LOCK_EX)
+                if args.report:
+                    return stage_report(build, args.report)
                 if args.action == "stage":
                     stage(build, paths)
                 else:
                     rollback(args.backup)
-    except (RuntimeError, OSError, ValueError) as exc:
+    except (RuntimeError, OSError, ValueError, KeyError) as exc:
         print(f"ERROR: {exc}", file=sys.stderr)
         return 1
     return 0

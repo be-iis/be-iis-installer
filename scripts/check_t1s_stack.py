@@ -30,6 +30,17 @@ def exports(path):
             result[cols[1]] = cols[0].lower()
     return result
 
+def check_consumer(path, available):
+    needed = symbols(path)
+    if not needed:
+        raise RuntimeError(f"{path.name} references no OA-TC6 symbols; inspect build")
+    for symbol, crc in needed.items():
+        if symbol not in available:
+            raise RuntimeError(f"{path.name}: OA-TC6 export {symbol} missing")
+        if available[symbol] != crc:
+            raise RuntimeError(f"{path.name}: CRC mismatch for {symbol}: {crc} vs {available[symbol]}")
+    print(f"OK {path.name}: {len(needed)} OA-TC6 symbol CRCs match")
+
 def main():
     if len(sys.argv) != 2:
         print("Usage: check_t1s_stack.py BUILD_DIRECTORY", file=sys.stderr)
@@ -46,15 +57,7 @@ def main():
             raise RuntimeError("No OA-TC6 exports found in the unified Module.symvers")
         consumers = ("lan865x", "adin1140", "s2500")
         for name in consumers:
-            needed = symbols(root / (name + ".ko"))
-            if not needed:
-                raise RuntimeError(f"{name} references no OA-TC6 symbols; inspect build")
-            for symbol, crc in needed.items():
-                if symbol not in available:
-                    raise RuntimeError(f"{name}: OA-TC6 export {symbol} missing")
-                if available[symbol] != crc:
-                    raise RuntimeError(f"{name}: CRC mismatch for {symbol}: {crc} vs {available[symbol]}")
-            print(f"OK {name}: {len(needed)} OA-TC6 symbol CRCs match")
+            check_consumer(root / (name + ".ko"), available)
         print("PASS: single-build symbol compatibility; no modules installed")
         return 0
     except (OSError, RuntimeError) as exc:

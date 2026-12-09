@@ -174,7 +174,6 @@ t1s_prepare_upstream_v8() {
     local mbox path base_url
 
     t1s_require git
-    t1s_require b4
     t1s_require wget
 
     if [[ -f "$tree/.beiis-s2500-v8-ready" ]] && t1s_has_target "$tree" s2500; then
@@ -191,6 +190,10 @@ t1s_prepare_upstream_v8() {
     # the same message cache entries. Keep them in the product-specific workdir.
     mkdir -p "$work/cache"
     if ! find "$work" -maxdepth 1 -type f \( -name '*.mbx' -o -name '*.mbox' \) | grep -q .; then
+        command -v b4 >/dev/null 2>&1 || {
+            t1s_warn "Missing b4 for the S2500 patch download. Install it with: sudo apt-get install b4"
+            return 1
+        }
         (cd "$work" && XDG_CACHE_HOME="$work/cache" b4 am -o . "$S2500_SERIES_MSGID" >/dev/null) || { t1s_warn "Could not download S2500 patch series"; return 1; }
     else
         t1s_note "Reusing downloaded S2500 patch series" >&2

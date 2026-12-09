@@ -1,6 +1,20 @@
 # Independent installer tasks (preview)
 
-Run from the repository root:
+To install all HATs, run `bash scripts/install/install-all.sh` from the repository
+root. To install just a T1L, use `bash scripts/install/install-all.sh t1l`.
+The full installer stages successful driver groups, copies successful overlays,
+and completes the common system setup after individual build failures. A partial
+installation exits nonzero after the summary and leaves reboot to the operator.
+After any failure the installer prints a summary and the path of a single
+`install-errors.*.txt` attachment, normally under `build/`. Please send that
+file to contact@be-iis.eu so we can investigate. Successful runs do not show
+this request. Each failed run has its own file.
+
+T1S products share OA-TC6. When only some MAC-PHY pairs build, the installer
+checks those pairs and any retained consumers against the provider before
+staging the compatible set. Other HATs and device-tree overlays are independent.
+
+To build without installing, run from the repository root:
 
 ```sh
 python3 scripts/install_tasks.py

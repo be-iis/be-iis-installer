@@ -10,3 +10,10 @@ PRODUCT_MODULES = {
 }
 T1S_OUTPUTS = ("oa_tc6.ko", "lan865x.ko", "microchip_t1s.ko",
                "adin1140.ko", "adin1140-phy.ko", "s2500.ko", "ncn26000.ko")
+
+T1S_PRODUCTS = {"BE-IIS-HPP-T1S-ADI-REVA": "adi", "BE-IIS-HPP-T1S-ON-REVA": "onsemi", "BE-IIS-HPP-T1S-REVB": "microchip"}
+T1S_CONSUMERS = {
+    "microchip": ("lan865x", "microchip_t1s"),
+    "adi": ("adin1140", "adin1140-phy"),
+    "onsemi": ("s2500", "ncn26000"),
+}

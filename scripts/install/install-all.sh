@@ -13,20 +13,43 @@ STAGES=(
     05_install-udev-rules.sh
     06_I2C_VC_ena.sh
 )
-SUCCESSFUL=0
-FAILED=0
-FAILED_STAGE=""
+FAILED_STAGES=()
 GREEN='' RED='' YELLOW='' RESET=''
 if [[ -t 1 && -z "${NO_COLOR:-}" ]]; then
     GREEN=$'\033[32m'; RED=$'\033[31m'
     YELLOW=$'\033[33m'; RESET=$'\033[0m'
 fi
 log() { printf '[INFO] %s\n' "$*"; }
-fail() { printf '%s[ERROR] %s%s\n' "$RED" "$*" "$RESET" >&2; exit 1; }
+
+# Keep stage diagnostics even when Python or its build report is unavailable.
+RUN_DIR="$(mkdir -p "$ROOT/build" && mktemp -d "$ROOT/build/install-run.XXXXXXXX")" || RUN_DIR="$(mktemp -d)"
+RUN_REPORT="$RUN_DIR/build.json"
+trap 'rm -rf -- "$RUN_DIR"' EXIT
+
+run_stage() {
+    local name="$1" code output="$RUN_DIR/$1.log"
+    shift
+    log "Running $name"
+    # Preserve the build dashboard on a terminal. The worker commands' full
+    # output is already recorded in the JSON report.
+    if [[ "$name" == 02_install-mods.sh && -t 1 ]]; then
+        { "$@" 2>&1 >&3 | tee "$output" >&2; } 3>&1 && code=0 || code=$?
+    else
+        "$@" 2>&1 | tee "$output" && code=0 || code=$?
+    fi
+    if (( code )); then
+        FAILED_STAGES+=("$name")
+        printf '%s[ERROR] %s exited with status %d. Continuing.%s\n' "$RED" "$name" "$code" "$RESET" >&2
+        printf '\n[%s] exit %d\n' "$name" "$code" >> "$RUN_DIR/errors"
+        cat "$output" >> "$RUN_DIR/errors"
+    else
+        printf '%s[INFO] OK: %s%s\n' "$GREEN" "$name" "$RESET"
+    fi
+}
 
 print_build_summary() {
-    local report="$ROOT/build/install-report.json"
-    [[ -f "$report" ]] || { printf '%s[WARN] No build report found%s\n' "$YELLOW" "$RESET"; return; }
+    local report="$RUN_REPORT"
+    [[ -s "$report" ]] || { printf '%s[WARN] No build report found%s\n' "$YELLOW" "$RESET"; return; }
     python3 - "$report" "$([[ -t 1 && -z "${NO_COLOR:-}" ]] && echo yes || echo no)" <<'PY'
 import json
 import sys
@@ -35,7 +58,8 @@ palette = {"PASS": "\033[32m", "SKIP": "\033[33m", "FAIL": "\033[31m"}
 color = sys.argv[2] == "yes"
 try:
     with open(sys.argv[1], encoding="utf-8") as fp:
-        tasks = json.load(fp)["tasks"]
+        report = json.load(fp)
+        tasks = report["tasks"]
 except (OSError, KeyError, ValueError) as exc:
     print("[WARN] Cannot display build report:", exc)
 else:
@@ -50,63 +74,72 @@ else:
         if color:
             line = palette[state] + line + "\033[0m"
         print(line)
+        for step in steps:
+            if step.get("status") == "failed":
+                print(f"    {step['step']} (exit {step['returncode']})")
+                for detail in step["output"].splitlines()[-8:]:
+                    print(f"    {detail}")
+    if report.get("t1s_compatibility_report_error"):
+        print("[ERROR]", report["t1s_compatibility_report_error"])
     print(f"[INFO] Builds passed: {counts['PASS']} | skipped: {counts['SKIP']} | failed: {counts['FAIL']}")
     print("[INFO] Note: build success does not by itself confirm kernel-module installation.")
 PY
 }
 
-print_final_summary() {
-    printf '\n'
-    log '--------------------------------------------------'
-    if (( FAILED == 0 && SUCCESSFUL == ${#STAGES[@]} )); then
-        printf '%s[INFO] Installation complete.%s\n' "$GREEN" "$RESET"
-    else
-        printf '%s[ERROR] Installation incomplete.%s\n' "$RED" "$RESET"
-    fi
-    log "Total scripts : ${#STAGES[@]}"
-    log "Successful    : $SUCCESSFUL"
-    log "Failed        : $FAILED"
-    if [[ -n "$FAILED_STAGE" ]]; then
-        printf '%s[ERROR] Failed script: %s%s\n' "$RED" "$FAILED_STAGE" "$RESET"
-    fi
-    print_build_summary
-    if (( FAILED == 0 )); then
-        log 'Changes active after reboot:'
-        log '  - systemd service'
-        log '  - udev rules'
-        log '  - module autoload / runtime setup'
-    fi
-    log '--------------------------------------------------'
-    printf '\n'
-}
-
-command -v sudo >/dev/null 2>&1 || fail "sudo is required"
-command -v apt-get >/dev/null 2>&1 || fail "apt-get is required (Debian / Raspberry Pi OS)"
-
-log 'Installing system packages (including Python 3)'
-sudo apt-get update
-sudo apt-get install -y \
-    python3 b4 git cmake make gcc build-essential \
+run_stage apt-update sudo apt-get update
+run_stage system-packages sudo apt-get install -y \
+    python3 git cmake make gcc build-essential \
     device-tree-compiler libncurses-dev libfdt-dev libgnutls28-dev \
     pkg-config wget curl bc kmod automake autoconf libtool i2c-tools
-command -v python3 >/dev/null 2>&1 || fail 'Python 3 is missing'
-log 'Preparing kernel build environment'
-bash "$ROOT/scripts/bootstrap/prepare-rpi-build-env.sh"
+run_stage kernel-build-environment bash "$ROOT/scripts/bootstrap/prepare-rpi-build-env.sh"
 
 for name in "${STAGES[@]}"; do
-    log "Running $name"
-    if bash "$SCRIPT_DIR/$name"; then
-        SUCCESSFUL=$((SUCCESSFUL + 1))
-        printf '%s[INFO] OK: %s%s\n' "$GREEN" "$name" "$RESET"
-    else
-        FAILED=$((FAILED + 1))
-        FAILED_STAGE="$name"
-        print_final_summary
-        fail "Installation stopped (no reboot)"
-    fi
+    args=()
+    case "$name" in
+        02_install-mods.sh) args=(--for-install --report "$RUN_REPORT" -- "$@") ;;
+        02b_install-built-modules.sh) args=("$RUN_REPORT") ;;
+        03_install-overlays.sh) args=("$ROOT" "$RUN_REPORT") ;;
+    esac
+    run_stage "$name" bash "$SCRIPT_DIR/$name" "${args[@]}"
 done
 
-print_final_summary
+if [[ -s "$RUN_REPORT" ]]; then
+    run_stage save-build-report cp -- "$RUN_REPORT" "$ROOT/build/install-report.json"
+fi
+print_build_summary || log 'Could not display the product build summary.'
+
+if (( ${#FAILED_STAGES[@]} )); then
+    # Keep one self-contained attachment per failed run, including failures
+    # after compilation, even when a later retry succeeds.
+    report_dir="$(dirname "$RUN_DIR")"
+    ERROR_REPORT="$(mktemp "$report_dir/install-errors.XXXXXXXX.txt")"
+    {
+        printf 'BE-IIS installation error report\nDate (UTC): %s\nKernel: %s\n' "$(date -u +%FT%TZ)" "$(uname -r)"
+        printf 'Installer revision: %s\n' "$(git -C "$ROOT" rev-parse --short HEAD 2>/dev/null || echo unknown)"
+        printf 'Requested products: %s\n' "${*:-all}"
+        cat "$RUN_DIR/errors"
+        if [[ -s "$RUN_REPORT" ]]; then
+            printf '\nProduct build report\n'
+            cat "$RUN_REPORT"
+        fi
+    } > "$ERROR_REPORT"
+    printf '\n%s[ERROR] Installation finished with errors in the following steps:%s\n' "$RED" "$RESET"
+    for stage in "${FAILED_STAGES[@]}"; do
+        printf '  - %s\n' "$stage"
+        if [[ "$stage" != 02_install-mods.sh ]]; then
+            tail -n 3 "$RUN_DIR/$stage.log"
+        fi
+    done
+    if [[ $EUID -eq 0 && ${SUDO_UID:-} =~ ^[0-9]+$ ]]; then
+        chown -- "$SUDO_UID" "$ERROR_REPORT" || log 'Use sudo to read the error report.'
+    fi
+    printf 'Error report: %s\n' "$ERROR_REPORT"
+    printf 'Please send this report to contact@be-iis.eu so we can help. Thank you!\n'
+    log 'Reboot manually to activate the installed components.'
+    exit 1
+fi
+
+printf '%s[INFO] Installation complete.%s\n' "$GREEN" "$RESET"
 if [[ -t 0 ]]; then
     read -r -p 'Press ENTER to reboot now or CTRL+C to cancel ...'
     sudo reboot

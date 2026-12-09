@@ -1,5 +1,6 @@
 #!/bin/bash
-set -e
+set -eo pipefail
+failed=0
 
 echo "BE-IIS ========================================"
 echo "BE-IIS HAT++ System Integration"
@@ -29,7 +30,11 @@ do
         addr="$(basename "$(dirname "$eep")")"
         inst="${INSTANCE_MAP[$addr]}"
 
-        overlay="$(eepdump "$eep" 2>/dev/null | awk -F'"' '/^dt_blob /{print $2}')"
+        if ! overlay="$(eepdump "$eep" | awk -F'"' '/^dt_blob /{print $2}')"; then
+            echo "BE-IIS Instance $inst ($addr): EEPROM read failed" >&2
+            failed=1
+            continue
+        fi
 
         if [ -n "$overlay" ]; then
             if [ "$inst" = "I" ]; then
@@ -38,7 +43,11 @@ do
             else
                 echo "BE-IIS Instance $inst ($addr): HAT detected → $overlay"
                 echo "BE-IIS Instance $inst ($addr): Applying overlay..."
-                dtoverlay "$overlay"
+                if ! dtoverlay "$overlay"; then
+                    echo "BE-IIS Instance $inst ($addr): Failed to apply $overlay" >&2
+                    failed=1
+                    continue
+                fi
                 echo "BE-IIS Instance $inst ($addr): Overlay applied"
             fi
 
@@ -65,7 +74,10 @@ modules=(
 for mod in "${modules[@]}"; do
     if modinfo "$mod" >/dev/null 2>&1; then
         echo "BE-IIS Loading module: $mod"
-        modprobe "$mod" || true
+        if ! modprobe "$mod"; then
+            echo "BE-IIS Failed to load $mod" >&2
+            failed=1
+        fi
     else
         echo "BE-IIS Module not available: $mod"
     fi
@@ -74,10 +86,11 @@ done
 echo ""
 echo "BE-IIS Applying BE-IIS serial udev integration..."
 if [ -x /usr/local/sbin/apply-beiis-serial-udev.sh ]; then
-    /usr/local/sbin/apply-beiis-serial-udev.sh || true
+    /usr/local/sbin/apply-beiis-serial-udev.sh || failed=1
 else
     echo "BE-IIS Serial udev integration script not found or not executable"
 fi
 
 echo ""
 echo "BE-IIS HAT++ system integration complete."
+exit "$failed"

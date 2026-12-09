@@ -38,6 +38,21 @@ log "Using overlay destination: $OVERLAY_DST"
 # Copy product overlays
 # -----------------------------------------------------------------------------
 
+# The full installer supplies the overlay products built in this invocation.
+# Without a report, keep the standalone directory-scanning behavior.
+declare -A eligible=()
+if [[ -n "${2:-}" ]]; then
+    overlays="$(python3 -c 'import json, sys
+with open(sys.argv[1]) as f:
+    for product, files in json.load(f)["installable"]["overlays"].items():
+        for filename in files:
+            print(f"{product}/{filename}")' "$2")"
+    while IFS= read -r name; do
+        [[ -z "$name" ]] || eligible["$name"]=1
+    done <<< "$overlays"
+fi
+
+failed=0
 count=0
 products_seen=0
 
@@ -61,6 +76,8 @@ for product_dir in "$PRODUCTS_DIR"/BE-IIS*; do
 
     for dtbo in "$overlay_build_dir"/*.dtbo; do
         [[ -e "$dtbo" ]] || continue
+        key="$product_name/${dtbo##*/}"
+        if [[ -n "${2:-}" && -z "${eligible[$key]:-}" ]]; then continue; fi
 
         # Only install overlays backed by a CURRENT .dts. Renamed overlays
         # may leave stale .dtbo outputs behind in build/rpi.
@@ -69,19 +86,30 @@ for product_dir in "$PRODUCTS_DIR"/BE-IIS*; do
             warn "Skipping stale overlay $(basename "$dtbo"): no matching source .dts"
             continue
         fi
+        unset 'eligible[$key]'
         found_dtbo=1
 
         log "Copying $(basename "$dtbo")"
-        sudo install -D -m 0644 "$dtbo" "$OVERLAY_DST/$(basename "$dtbo")"
+        if ! sudo install -D -m 0644 "$dtbo" "$OVERLAY_DST/$(basename "$dtbo")"; then
+            warn "Failed to install $product_name overlay $(basename "$dtbo")"
+            failed=1
+            continue
+        fi
 
         count=$((count + 1))
     done
 
-    if [[ "$found_dtbo" -eq 0 ]]; then
+    if [[ "$found_dtbo" -eq 0 && -z "${2:-}" ]]; then
         warn "No .dtbo files found in: $overlay_build_dir"
     fi
+done
+
+for missing in "${!eligible[@]}"; do
+    warn "Expected overlay unavailable: $missing"
+    failed=1
 done
 
 log "Done"
 log "Products with overlay build dir : $products_seen"
 log "Overlays copied                 : $count"
+exit "$failed"

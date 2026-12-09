@@ -21,6 +21,8 @@ die() {
     exit 1
 }
 
+failed=0
+
 install_files_from_dir() {
     local src_dir="$1"
     local dst_dir="$2"
@@ -33,7 +35,10 @@ install_files_from_dir() {
     fi
 
     log "Installing $label from $src_dir to $dst_dir"
-    install -d -m 755 "$dst_dir"
+    if ! install -d -m 755 "$dst_dir"; then
+        failed=1
+        return
+    fi
 
     shopt -s nullglob
     local files=("$src_dir"/*)
@@ -48,7 +53,7 @@ install_files_from_dir() {
     for file in "${files[@]}"; do
         [[ -f "$file" ]] || continue
         log "Installing $(basename "$file")"
-        install -m "$mode" "$file" "$dst_dir/$(basename "$file")"
+        install -m "$mode" "$file" "$dst_dir/$(basename "$file")" || failed=1
     done
 }
 
@@ -81,7 +86,7 @@ install_files_from_dir "$SERVICE_SRC_DIR" "$SERVICE_DST_DIR" 644 "systemd servic
 # -----------------------------------------------------------------------------
 
 log "Reloading systemd"
-systemctl daemon-reload
+systemctl daemon-reload || failed=1
 
 # -----------------------------------------------------------------------------
 # Enable all installed services
@@ -98,10 +103,11 @@ else
         service_name="$(basename "$service_path")"
 
         log "Enabling $service_name"
-        systemctl enable "$service_name"
+        systemctl enable "$service_name" || failed=1
     done
 fi
 
+if (( failed )); then exit 1; fi
 log "Installation complete."
 log "Installed user tools:    $BIN_DST_DIR"
 log "Installed system tools:  $SBIN_DST_DIR"

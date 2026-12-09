@@ -32,13 +32,15 @@ if [[ ${#rules[@]} -eq 0 ]]; then
     die "No rule files found in ${SRC_DIR}"
 fi
 
+failed=0
 for file in "${rules[@]}"; do
     if [[ -f "${file}" ]]; then
         log "Installing $(basename "${file}")"
-        sudo install -m 0644 "${file}" "${DST_DIR}/"
+        sudo install -m 0644 "${file}" "${DST_DIR}/" || failed=1
     fi
 done
 
+if (( failed )); then exit 1; fi
 log "udev rules installed"
 log "They will become active after the next reboot."
 log "If you want to activate them manually later, run:"

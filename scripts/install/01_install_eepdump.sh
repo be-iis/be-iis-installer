@@ -79,13 +79,17 @@ log "STEP7: Installing into staging directory"
 DESTDIR="${STAGE_DIR}" cmake --install "${BUILD_DIR}"
 
 log "STEP8: Installing selected tools to target"
-for f in eepdump eepmake eepflash.sh; do
-    [[ -f "${STAGE_DIR}${INSTALL_BIN_DIR}/${f}" ]] || die "Missing built file: ${STAGE_DIR}${INSTALL_BIN_DIR}/${f}"
+failed=0
+for tool in eepdump eepmake eepflash.sh; do
+    src="$STAGE_DIR$INSTALL_BIN_DIR/$tool"
+    if [[ ! -f "$src" ]]; then
+        printf '[ERROR] Missing built tool: %s\n' "$src" >&2
+        failed=1
+        continue
+    fi
+    sudo install -m 755 "$src" "$INSTALL_BIN_DIR/$tool" || failed=1
 done
-
-sudo install -m 755 "${STAGE_DIR}${INSTALL_BIN_DIR}/eepdump"    "${INSTALL_BIN_DIR}/eepdump"
-sudo install -m 755 "${STAGE_DIR}${INSTALL_BIN_DIR}/eepmake"    "${INSTALL_BIN_DIR}/eepmake"
-sudo install -m 755 "${STAGE_DIR}${INSTALL_BIN_DIR}/eepflash.sh" "${INSTALL_BIN_DIR}/eepflash.sh"
+if (( failed )); then exit 1; fi
 
 log "STEP9: Verifying installation"
 require_command eepdump
