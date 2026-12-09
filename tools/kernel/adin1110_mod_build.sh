@@ -38,13 +38,9 @@ say "$STEP" "Kernel build directory: $KDIR"
 STEP="STEP1"
 say "$STEP" "Checking kernel compatibility"
 
-case "$KVER" in
-    6.1[2-9].*|6.[2-9]*)
-        ;;
-    *)
-        die "Unsupported kernel version: $KVER (requires >= 6.12)"
-        ;;
-esac
+[[ "$KVER" =~ ^([0-9]+)\.([0-9]+)\.([0-9]+) ]] || die "Unrecognized kernel release: $KVER"
+KBASE="${BASH_REMATCH[0]}"
+KBRANCH="rpi-${BASH_REMATCH[1]}.${BASH_REMATCH[2]}.y"
 
 [ -d "$KDIR" ] || die "Kernel build directory not found: $KDIR"
 [ -f "$KDIR/include/generated/autoconf.h" ] || die "Missing autoconf.h in $KDIR"
@@ -60,19 +56,57 @@ mkdir -p "$BUILD_DIR"
 STEP="STEP3"
 say "$STEP" "Downloading sources"
 
-KMAJOR="$(echo "$KVER" | cut -d. -f1)"
-KMINOR="$(echo "$KVER" | cut -d. -f2)"
-KBRANCH="rpi-${KMAJOR}.${KMINOR}.y"
+MDIO_SRC="drivers/net/ethernet/adi/adin1110.c"
+PHY_SRC="drivers/net/phy/adin1100.c"
+SOURCE_DIR="/lib/modules/$KVER/source"
 
-BASE_URL="https://raw.githubusercontent.com/raspberrypi/linux/${KBRANCH}/drivers/net/ethernet/adi"
+fetch_sources() {
+    local url="https://raw.githubusercontent.com/raspberrypi/linux/$1"
+    wget -nv -O "$BUILD_DIR/adin1110.c" "$url/$MDIO_SRC" &&
+        wget -nv -O "$BUILD_DIR/adin1100.c" "$url/$PHY_SRC"
+}
 
-say "$STEP" "Using Raspberry Pi kernel branch: $KBRANCH"
-
-wget -nv -O "$BUILD_DIR/adin1110.c" "$BASE_URL/adin1110.c"
-wget -nv -O "$BUILD_DIR/adin1100.c" "https://raw.githubusercontent.com/raspberrypi/linux/${KBRANCH}/drivers/net/phy/adin1100.c"
+if [[ -f "$SOURCE_DIR/$MDIO_SRC" && -f "$SOURCE_DIR/$PHY_SRC" ]]; then
+    say "$STEP" "Using kernel sources in $SOURCE_DIR"
+    cp "$SOURCE_DIR/$MDIO_SRC" "$SOURCE_DIR/$PHY_SRC" "$BUILD_DIR/"
+else
+    # Raspberry Pi OS records the exact source commit in the header package.
+    # Inspect only the installed release's entry, never an older changelog entry.
+    changelog="/usr/share/doc/linux-headers-$KVER/changelog.Debian.gz"
+    revision=""
+    if [[ -r "$changelog" ]]; then
+        revision="$(gzip -cd "$changelog" | awk -v version="$KBASE" '
+            /^linux \(/ { entry++; pkg=$2; sub(/^\(([0-9]+:)?/, "", pkg) }
+            entry == 1 && index(pkg, version "-") == 1 && /Linux commit:/ &&
+                length($NF) == 40 && $NF ~ /^[[:xdigit:]]+$/ { print $NF }
+        ')" || revision=""
+    fi
+    if [[ -n "$revision" ]] && fetch_sources "$revision"; then
+        say "$STEP" "Using Raspberry Pi kernel commit $revision for $KVER"
+    else
+        say "$STEP" "Using Raspberry Pi branch $KBRANCH against the installed headers"
+        fetch_sources "$KBRANCH" || die "Cannot obtain both driver sources from $KBRANCH"
+    fi
+fi
 patch -d "$BUILD_DIR" -p0 --batch --forward --fuzz=0 < "$REPO_ROOT/products/BE-IIS-HPP-2T1L-REVA/files/adin2111-mdio-dt.patch"
 
 STEP="STEP3b"
+
+# Stable branches can backport field renames after the target kernel shipped.
+# Preserve the network-namespace restriction using the target API spelling.
+for header_dir in "$KDIR/include/linux" "$SOURCE_DIR/include/linux" \
+        "/usr/src/linux-headers-${KVER%%-rpi-*}-common-rpi/include/linux"; do
+    [[ -r "$header_dir/netdevice.h" ]] || continue
+    for field in netns_immutable netns_local; do
+        if grep -Eq "[[:space:]]${field}[[:space:]]*:[[:space:]]*1" "$header_dir/netdevice.h"; then
+            sed -i -E "s/netdev->netns_(immutable|local)[[:space:]]*=[[:space:]]*true;/netdev->${field} = true;/" \
+                "$BUILD_DIR/adin1110.c"
+            say "$STEP" "Target network namespace field: $field"
+            break
+        fi
+    done
+    break
+done
 
 if grep -q '^CONFIG_NET_SWITCHDEV=y' "$KDIR/.config"; then
     say "$STEP" "CONFIG_NET_SWITCHDEV enabled, no compatibility patch needed"

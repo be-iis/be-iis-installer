@@ -47,15 +47,20 @@ chmod +x ksz8851_mod_build.sh
 
 ---
 
-### 🧪 ADIN1110
+### 🧪 ADIN1110 (T1L / 2T1L)
+
+Run the T1L installer from the repository root so the board-specific patches
+are available:
 
 ```bash
-wget -O adin1110_mod_build.sh \
-https://raw.githubusercontent.com/be-iis/be-iis-installer/main/tools/kernel/adin1110_mod_build.sh
-
-chmod +x adin1110_mod_build.sh
-./adin1110_mod_build.sh
+bash scripts/install/install-all.sh t1l
 ```
+
+The driver builder prefers the installed kernel source, then the Raspberry Pi
+commit recorded by the matching header package. The release-branch fallback
+checks the target headers for the network namespace API. Both `adin1110.ko` and
+`adin1100.ko` were cross-built for Pi 5 arm64 kernels 6.6.74, 6.12.47, 6.12.119
+and 6.18.65.
 
 ---
 
