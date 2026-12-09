@@ -26,18 +26,20 @@ require_command() {
     command -v "$1" >/dev/null 2>&1 || die "Missing required command: $1"
 }
 
-log "STEP1: Installing prerequisites"
-sudo apt-get update
-sudo apt-get install -y \
-    git \
-    cmake \
-    make \
-    gcc \
-    device-tree-compiler \
-    libncurses-dev \
-    libfdt-dev \
-    libgnutls28-dev \
-    build-essential
+sudo apt-get update || log "Trying the existing APT indexes."
+# On upgrades, refresh tools installed by earlier releases in /usr/local/bin.
+# They take precedence over a packaged copy in /usr/bin.
+if [[ ! -e "$INSTALL_BIN_DIR/eepdump" && ! -e "$INSTALL_BIN_DIR/eepmake" && ! -e "$INSTALL_BIN_DIR/eepflash.sh" ]]; then
+    if sudo apt-get install -y raspi-utils-eeprom &&
+        command -v eepdump >/dev/null && command -v eepmake >/dev/null && command -v eepflash.sh >/dev/null; then
+        log "EEPROM tools installed from raspi-utils-eeprom."
+        exit 0
+    fi
+    log "Packaged EEPROM tools unavailable. Building them from source."
+fi
+
+log "STEP1: Installing EEPROM build prerequisites"
+sudo apt-get install -y ca-certificates git cmake make gcc build-essential
 
 require_command git
 require_command cmake
@@ -58,7 +60,7 @@ else
     git -C "${SRC_DIR}" reset --hard origin/HEAD
 fi
 
-[[ -f "${SRC_DIR}/CMakeLists.txt" ]] || die "CMakeLists.txt not found in ${SRC_DIR}"
+[[ -f "${SRC_DIR}/eeptools/CMakeLists.txt" ]] || die "EEPROM sources not found in ${SRC_DIR}"
 
 log "STEP4: Cleaning old build/stage directories"
 rm -rf "${BUILD_DIR}" "${STAGE_DIR}"
@@ -66,7 +68,7 @@ mkdir -p "${BUILD_DIR}" "${STAGE_DIR}"
 
 log "STEP5: Configuring build"
 cmake \
-    -S "${SRC_DIR}" \
+    -S "${SRC_DIR}/eeptools" \
     -B "${BUILD_DIR}" \
     -DCMAKE_BUILD_TYPE=Release \
     -DCMAKE_INSTALL_PREFIX="${INSTALL_PREFIX}" \

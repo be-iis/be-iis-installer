@@ -86,11 +86,31 @@ else:
 PY
 }
 
-run_stage apt-update sudo apt-get update
-run_stage system-packages sudo apt-get install -y \
-    python3 git cmake make gcc build-essential \
-    device-tree-compiler libncurses-dev libfdt-dev libgnutls28-dev \
-    pkg-config wget curl bc kmod automake autoconf libtool i2c-tools
+apt_get=(apt-get)
+if (( EUID != 0 )); then apt_get=(sudo apt-get); fi
+
+install_packages() {
+    local package failed=0
+    "${apt_get[@]}" install -y "$@" && return 0
+    log 'APT could not install the package set. Retrying each package individually.'
+    for package in "$@"; do
+        if ! "${apt_get[@]}" install -y "$package"; then
+            printf '[ERROR] Could not install package %s\n' "$package" >&2
+            failed=1
+        fi
+    done
+    return "$failed"
+}
+
+run_stage apt-update "${apt_get[@]}" update
+run_stage system-packages install_packages \
+    sudo python3 git ca-certificates make gcc cpp build-essential patch \
+    device-tree-compiler pkg-config wget curl bc kmod automake autoconf libtool \
+    i2c-tools systemd udev
+# Older Pi images may already supply dtoverlay through a different package.
+if ! command -v dtoverlay >/dev/null; then
+    run_stage dtoverlay "${apt_get[@]}" install -y raspi-utils-dt
+fi
 run_stage kernel-build-environment bash "$ROOT/scripts/bootstrap/prepare-rpi-build-env.sh"
 
 for name in "${STAGES[@]}"; do
@@ -142,7 +162,7 @@ fi
 printf '%s[INFO] Installation complete.%s\n' "$GREEN" "$RESET"
 if [[ -t 0 ]]; then
     read -r -p 'Press ENTER to reboot now or CTRL+C to cancel ...'
-    sudo reboot
+    sudo systemctl reboot
 else
     log 'Non-interactive run: reboot not requested.'
 fi

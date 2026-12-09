@@ -50,7 +50,7 @@ class PartialInstall(unittest.TestCase):
             script("tools/kernel/t1s_unified_build.sh", "echo 'Missing b4 for S2500'; exit 1")
             script("scripts/bootstrap/prepare-rpi-build-env.sh", "exit 0")
             script("bin/sudo", 'exec "$@"')
-            script("bin/apt-get", 'test "$*" != "install -y b4"')
+            script("bin/apt-get", 'echo "$*" >> "$TRACE.apt"\ntest "$*" != "install -y b4"')
             directory = root / "scripts/install"
             for name in ("01_install_eepdump.sh", "04_install_hatpp_service.sh",
                          "05_install-udev-rules.sh", "06_I2C_VC_ena.sh"):
@@ -76,6 +76,7 @@ class PartialInstall(unittest.TestCase):
             self.assertIn("06_I2C_VC_ena.sh", (root / "trace").read_text())
 
             # The same entry point can provision just the customer's T1L.
+            (root / "trace.apt").unlink()
             result = subprocess.run(["bash", directory / "install-all.sh", "t1l"], env=env,
                                     stdin=subprocess.DEVNULL, capture_output=True, text=True)
             self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
@@ -85,6 +86,25 @@ class PartialInstall(unittest.TestCase):
 
             self.assertNotIn("contact@be-iis.eu", result.stdout)
             self.assertEqual(list((root / "build").glob("install-errors.*.txt")), [error_file])
+            apt_calls = (root / "trace.apt").read_text().splitlines()
+            packages = {word for line in apt_calls for word in line.split()}
+            self.assertTrue({"sudo", "ca-certificates", "patch", "cpp", "systemd", "udev"} <= packages)
+            self.assertNotIn("b4", packages)
+            if not shutil.which("dtoverlay", path=env["PATH"]):
+                self.assertIn("install -y raspi-utils-dt", apt_calls)
+
+            # One unavailable package must not prevent APT from installing the others.
+            script("bin/apt-get", 'echo "$*" >> "$TRACE.apt"\n'
+                   'for arg do [ "$arg" != cpp ] || exit 100; done')
+            (root / "trace.apt").unlink()
+            result = subprocess.run(["bash", directory / "install-all.sh", "t1l"], env=env,
+                                    stdin=subprocess.DEVNULL, capture_output=True, text=True)
+            self.assertEqual(result.returncode, 1)
+            self.assertIn("install -y udev", (root / "trace.apt").read_text().splitlines())
+            error_path = Path(result.stdout.split("Error report: ")[1].splitlines()[0])
+            self.assertIn("Could not install package cpp", error_path.read_text())
+            self.assertIn("06_I2C_VC_ena.sh", result.stdout)
+            script("bin/apt-get", 'test "$*" != "install -y b4"')
 
             # A failed unrelated HAT must also leave a healthy T1S package eligible.
             script("tools/kernel/t1s_unified_build.sh", "exit 0")

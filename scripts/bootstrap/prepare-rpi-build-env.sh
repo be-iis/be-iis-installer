@@ -68,9 +68,8 @@ require_command dpkg
 require_command grep
 require_command sudo
 
-if ! command -v apt >/dev/null 2>&1; then
-    die "This script currently supports only Raspberry Pi OS systems with apt."
-fi
+require_command apt-get
+require_command apt-cache
 
 KVER="$(uname -r)"
 KDIR="/lib/modules/$KVER/build"
@@ -86,17 +85,22 @@ if build_tree_ready "$KDIR"; then
 else
     say "$STEP" "Kernel build environment missing"
 
-    HEADER_PKG="$(detect_header_pkg "$KVER")" || die "Unsupported Raspberry Pi kernel flavour: $KVER"
-
-    say "$STEP" "Detected header package: $HEADER_PKG"
-
     fix_dpkg_if_needed
 
     say "$STEP" "Updating package lists"
-    sudo apt update
+    sudo apt-get update || say "$STEP" "Trying the existing APT indexes"
 
-    say "$STEP" "Installing build tools and kernel headers"
-    sudo apt install -y \
+    HEADER_PKG="linux-headers-$KVER"
+    if ! apt-cache show "$HEADER_PKG" >/dev/null 2>&1; then
+        HEADER_PKG="$(detect_header_pkg "$KVER")" || die "No header package found for the running kernel: $KVER"
+    fi
+    say "$STEP" "Detected header package: $HEADER_PKG"
+
+    say "$STEP" "Installing kernel headers"
+    sudo apt-get install -y "$HEADER_PKG"
+
+    say "$STEP" "Installing build tools"
+    sudo apt-get install -y \
         build-essential \
         make \
         gcc \
@@ -108,9 +112,7 @@ else
         kmod \
         automake \
         autoconf \
-        libtool \
-        pkg-config \
-        "$HEADER_PKG"
+        libtool
 
     if ! build_tree_ready "$KDIR"; then
         die "Kernel build environment is still incomplete after installation: $KDIR"

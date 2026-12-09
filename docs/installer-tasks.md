@@ -14,6 +14,21 @@ T1S products share OA-TC6. When only some MAC-PHY pairs build, the installer
 checks those pairs and any retained consumers against the provider before
 staging the compatible set. Other HATs and device-tree overlays are independent.
 
+On Raspberry Pi OS, the installer requests `device-tree-compiler` and `cpp`
+to compile overlays, `raspi-utils-dt` when `dtoverlay` is missing, and `kmod`,
+`udev` and `systemd` to activate the installed hardware. HTTPS downloads use
+`ca-certificates`. T1L uses `patch`. T1S requests `b4` separately to fetch
+the onsemi patch series when necessary. If a batch of common APT packages
+fails, the installer retries them individually and records outstanding failures.
+
+Fresh installations obtain `eepdump`, `eepmake` and `eepflash.sh` from
+`raspi-utils-eeprom`. When that package is unavailable or an earlier installer
+put these tools in `/usr/local/bin`, the installer builds the EEPROM tools
+with CMake. Missing kernel headers are looked up by the full running kernel
+release before trying the Raspberry Pi flavour package. Raspberry Pi OS
+supplies Bash, APT, dpkg, coreutils, findutils, grep, sed, gzip and an awk
+implementation as part of the base system.
+
 To build without installing, run from the repository root:
 
 ```sh
