@@ -1,0 +1,15 @@
+// BE-IIS-HPP-LIN, instance II
+/dts-v1/;
+/plugin/;
+
+/ {
+    compatible = "brcm,bcm2835", "brcm,bcm2711", "brcm,bcm2712";
+
+    /* Host access to the isolated STM32 uses I2C1 (GPIO2/SDA, GPIO3/SCL). */
+    fragment@0 {
+        target = <&i2c1>;
+        __overlay__ {
+            status = "okay";
+        };
+    };
+};
