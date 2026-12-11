@@ -16,6 +16,59 @@ t1s_warn() { printf 'WARNING: %s\n' "$*" >&2; }
 t1s_note() { printf '%s\n' "$*"; }
 t1s_require() { command -v "$1" >/dev/null 2>&1 || t1s_die "Required command not found: $1"; }
 
+# The async RX hook returns void on Raspberry Pi 6.18 and int on newer
+# kernels. Inspect the actual declaration, ignoring kernel-doc.
+t1s_rx_mode_api() {
+    python3 - "$1" <<'PY'
+from pathlib import Path
+import re
+import sys
+
+header = re.sub(r'/\*.*?\*/|//[^\n]*', '', Path(sys.argv[1]).read_text(), flags=re.S)
+op = re.search(r'\b(\w+)\s*\(\s*\*\s*ndo_set_rx_mode_async\s*\)\s*\(', header)
+if op and op[1] not in ("void", "int"):
+    raise SystemExit(f"Unsupported ndo_set_rx_mode_async return type: {op[1]}")
+print(op[1] if op else "legacy")
+PY
+}
+
+# Adapt only the ops entry in the prepared copy. Keep the original callback
+# and its early returns intact. A void NDO cannot pass errors back to the core.
+t1s_wrap_void_rx_mode() {
+    python3 - "$1" "$2" <<'PY'
+from pathlib import Path
+import re
+import sys
+
+path, callback = Path(sys.argv[1]), sys.argv[2]
+src = path.read_text()
+decl = re.search(r'\bstatic\s+(int|void)\s+' + callback + r'\s*\(', src)
+if not decl:
+    raise SystemExit(f"Cannot locate {callback} in {path}")
+if decl[1] == "void":
+    sys.exit(0)
+
+wrapper = f"""static void {callback}_compat(struct net_device *dev,
+\t\t\t\t    struct netdev_hw_addr_list *uc,
+\t\t\t\t    struct netdev_hw_addr_list *mc)
+{{
+\tint ret = {callback}(dev, uc, mc);
+
+\tif (ret)
+\t\tnetdev_warn_once(dev, "Failed to update RX filters: %d\\n", ret);
+}}
+
+"""
+entry = r'(\.ndo_set_rx_mode_async\s*=\s*)' + callback + r'\b'
+src, count = re.subn(entry, r'\1' + callback + '_compat', src)
+ops = src.find('static const struct net_device_ops ')
+if count != 1 or ops < decl.start():
+    raise SystemExit(f"Cannot locate net_device_ops for {callback} in {path}")
+path.write_text(src[:ops] + wrapper + src[ops:])
+print(f"Adapted {callback} for void ndo_set_rx_mode_async")
+PY
+}
+
 # Keep a small, per-driver provenance record next to the downloaded sources.
 # The unified build report must say exactly which baseline was selected; a
 # successful compilation alone does not make a backport's origin obvious.

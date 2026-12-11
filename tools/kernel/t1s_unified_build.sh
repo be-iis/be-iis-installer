@@ -245,7 +245,11 @@ source_record() {
     printf '  Applied adaptation: the driver is compiled with ops = NULL and its normal netdev_ops assigned before initialisation.\n'
     printf '  Resulting function level: LAN865x network operation remains the source baseline; no feature is removed.\n\n'
 
-    if ! grep -q 'ndo_set_rx_mode_async' "$NETDEV_H"; then
+    rx_mode_api="$(t1s_rx_mode_api "$NETDEV_H")"
+    if [[ "$rx_mode_api" == void ]]; then
+        printf '[COMPAT] ADIN1140 and S2500 receive filter updates\n'
+        printf '  Async callback returns void. RX filter errors are logged once per driver.\n\n'
+    elif [[ "$rx_mode_api" == legacy ]]; then
         printf '[COMPAT] ADIN1140 and S2500 receive filter updates\n'
         printf '  Source expectation: newer netdev API ndo_set_rx_mode_async permits sleeping SPI register access.\n'
         printf '  Target implementation: legacy ndo_set_rx_mode snapshots the address list and runs the equivalent programming in a workqueue.\n'

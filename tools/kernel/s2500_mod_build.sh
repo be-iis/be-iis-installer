@@ -70,7 +70,8 @@ PHY_H="$KDIR/include/linux/phy.h"
 [[ -f "$NETDEV_H" ]] || t1s_die "Could not locate target netdevice.h"
 [[ -f "$PHY_H" ]] || t1s_die "Could not locate target phy.h"
 
-if ! grep -q 'ndo_set_rx_mode_async' "$NETDEV_H"; then
+rx_mode_api="$(t1s_rx_mode_api "$NETDEV_H")"
+if [[ "$rx_mode_api" == legacy ]]; then
     t1s_warn "Target kernel has no ndo_set_rx_mode_async; adding legacy workqueue compatibility."
     python3 - "$OUT/s2500_main.c" "$OUT/s2500_hw_def.h" <<'PY'
 from pathlib import Path
@@ -277,6 +278,8 @@ if remove_marker in s:
 main.write_text(s)
 hdr.write_text(h)
 PY
+elif [[ "$rx_mode_api" == void ]]; then
+    t1s_wrap_void_rx_mode "$OUT/s2500_main.c" s2500_set_rx_mode
 fi
 
 # Backport only the NCN26000 PHY helpers that are absent from the target

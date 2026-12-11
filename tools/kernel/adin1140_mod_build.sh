@@ -47,7 +47,8 @@ PHY_H="$KDIR/include/linux/phy.h"
 [[ -f "$NETDEV_H" ]] || t1s_die "Could not locate target netdevice.h"
 [[ -f "$PHY_H" ]] || t1s_die "Could not locate target phy.h"
 
-if ! grep -q 'ndo_set_rx_mode_async' "$NETDEV_H"; then
+rx_mode_api="$(t1s_rx_mode_api "$NETDEV_H")"
+if [[ "$rx_mode_api" == legacy ]]; then
     t1s_warn "Target kernel has no ndo_set_rx_mode_async; adding legacy workqueue compatibility."
     python3 - "$OUT/adin1140.c" <<'PY'
 from pathlib import Path
@@ -207,6 +208,8 @@ s = s.replace('static int adin1140_rx_mode(struct net_device *dev,',
 
 p.write_text(s)
 PY
+elif [[ "$rx_mode_api" == void ]]; then
+    t1s_wrap_void_rx_mode "$OUT/adin1140.c" adin1140_rx_mode
 fi
 
 if ! grep -q 'netns_immutable' "$NETDEV_H"; then

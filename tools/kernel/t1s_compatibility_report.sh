@@ -2,6 +2,7 @@
 # Generate the final compatibility report after OA-TC6 and all MAC-PHY groups.
 set -euo pipefail
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
+source "$ROOT/tools/kernel/t1s_source_common.sh"
 KVER="$(uname -r)"
 KDIR="/lib/modules/$KVER/build"
 OUT="$ROOT/build/t1s-unified"
@@ -42,7 +43,11 @@ REPORT="$OUT/compatibility-report.txt"
     printf '  Source expectation: legacy oa_tc6_init(spi, netdev).\n'
     printf '  Target implementation: oa_tc6_init(spi, netdev, NULL) for the S2500-v8 provider API.\n'
     printf '  Resulting function level: normal LAN865x network operation is retained.\n\n'
-    if ! grep -q 'ndo_set_rx_mode_async' "$NETDEV_H"; then
+    rx_mode_api="$(t1s_rx_mode_api "$NETDEV_H")"
+    if [[ "$rx_mode_api" == void ]]; then
+        printf '[COMPAT] ADIN1140 and S2500 receive filter updates\n'
+        printf '  Async callback returns void. RX filter errors are logged once per driver.\n\n'
+    elif [[ "$rx_mode_api" == legacy ]]; then
         printf '[COMPAT] ADIN1140 and S2500 receive filter updates\n'
         printf '  Workqueue compatibility replaces the newer asynchronous netdev callback.\n'
         printf '  Resulting function level: filters are retained; updates take a short moment.\n\n'
