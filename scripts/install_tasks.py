@@ -57,6 +57,8 @@ ALIASES = {
     "microchip": "BE-IIS-HPP-T1S-REVB",
     "t1l": "BE-IIS-HPP-T1L-REVB",
     "can": "BE-IIS-HPP-CAN-FD-SIC-REVB",
+    "can-revc": "BE-IIS-HPP-CAN-FD-SIC-REVB",
+    "BE-IIS-HPP-CAN-FD-SIC-REVC": "BE-IIS-HPP-CAN-FD-SIC-REVB",
     "modbus": "BE-IIS-HPP-MODBUS-REVB",
     "uart": "BE-IIS-HPP-UART-REVB",
 }
@@ -68,6 +70,9 @@ def discover_tasks():
         if not product.is_dir() or not product.name.startswith("BE-IIS-"):
             continue
         key = product.name
+        # Revision-specific documentation can share another product’s entire build.
+        if key in ALIASES:
+            continue
         # A directory left behind by a Git rename can contain ignored build
         # artifacts even after git pull. Never rediscover the retired product.
         if key == "BE-IIS-HPP-T1S-ONSEMI-REVA":
@@ -208,6 +213,9 @@ def main():
     parser.add_argument("--rebuild", action="store_true", help="Rebuild all selected kernel modules and overlays even if already built")
     args = parser.parse_args()
     if args.list:
+        for alias, owner in ALIASES.items():
+            if alias.startswith("BE-IIS-") and owner in TASKS:
+                print(f"{alias}: shared build with {owner}")
         for key, (name, steps) in TASKS.items():
             extra = ["Kernel module build"] if SHARED_DRIVER_OWNER.get(key, key) in PRODUCT_MODULES else []
             extra += ["Shared T1S build/check"] if key in T1S_PRODUCTS else []

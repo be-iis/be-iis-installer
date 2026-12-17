@@ -14,6 +14,7 @@ Supported or prepared product directories include:
 
 * [**BE-IIS-HPP-ADC-REVB**](BE-IIS-HPP-ADC-REVB/README.md) — 16-bit ADC HAT++ with Raspberry Pi overlays and Python examples.
 * **BE-IIS-HPP-CAN-FD-SIC-REVB**: CAN FD SIC industrial interface HAT++.
+* [BE-IIS-HPP-CAN-FD-SIC-REVC](BE-IIS-HPP-CAN-FD-SIC-REVC/): CAN FD SIC HAT++ Rev C, shared SocketCAN driver and overlays.
 * **BE-IIS-HPP-LAN-REVB**: Isolated 10/100 Mbit/s Ethernet HAT++.
 * [**BE-IIS-HPP-LIN-REVA**](BE-IIS-HPP-LIN-REVA/README.md) — LIN interface HAT++ with Raspberry Pi overlays.
 * **BE-IIS-HPP-MODBUS-REVB**: Dual RS-485 / Modbus industrial interface HAT++.
