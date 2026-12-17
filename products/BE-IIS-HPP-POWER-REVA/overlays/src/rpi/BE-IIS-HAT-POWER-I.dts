@@ -1,0 +1,20 @@
+// POWER Rev A, Power HAT+ MODE1, D401 off. No stack GPIOs.
+/dts-v1/;
+/plugin/;
+
+/ {
+    compatible = "brcm,bcm2835", "brcm,bcm2711", "brcm,bcm2712";
+
+    fragment@1 {
+        target-path = "/chosen";
+        __overlay__ {
+            power_supply_hat: power {
+                hat_current_supply = <5000>;
+            };
+        };
+    };
+
+    __overrides__ {
+        mode1 = <&power_supply_hat>, "hat_current_supply:0=5000";
+    };
+};

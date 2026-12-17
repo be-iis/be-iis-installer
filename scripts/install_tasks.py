@@ -52,6 +52,7 @@ def product_build_command(key, rebuild):
 
 
 ALIASES = {
+    "power": "BE-IIS-HPP-POWER-REVA",
     "adi": "BE-IIS-HPP-T1S-ADI-REVA",
     "onsemi": "BE-IIS-HPP-T1S-ON-REVA",
     "microchip": "BE-IIS-HPP-T1S-REVB",

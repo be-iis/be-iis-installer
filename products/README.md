@@ -18,6 +18,7 @@ Supported or prepared product directories include:
 * **BE-IIS-HPP-LAN-REVB**: Isolated 10/100 Mbit/s Ethernet HAT++.
 * [**BE-IIS-HPP-LIN-REVA**](BE-IIS-HPP-LIN-REVA/README.md) — LIN interface HAT++ with Raspberry Pi overlays.
 * **BE-IIS-HPP-MODBUS-REVB**: Dual RS-485 / Modbus industrial interface HAT++.
+* [**BE-IIS-HPP-POWER-REVA**](BE-IIS-HPP-POWER-REVA/README.md) — HAT++ I and Power HAT+ MODE1 overlays.
 * **BE-IIS-HPP-T1L-REVB**: 10BASE-T1L Single Pair Ethernet HAT++.
 * **BE-IIS-HPP-T1S-REVB**: 10BASE-T1S Single Pair Ethernet HAT++.
 * **BE-IIS-HPP-UART-REVB**: Dual UART industrial interface HAT++.
