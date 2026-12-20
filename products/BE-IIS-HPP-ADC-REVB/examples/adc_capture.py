@@ -8,13 +8,20 @@ from datetime import datetime, timezone
 from itertools import zip_longest
 from math import isfinite, sin
 from pathlib import Path
+import re
 import signal
 from threading import Event
 import time
 from uuid import uuid4
 
 from adc_gpio import request_adc_gpio
-from test_ads8686s import SLOTS, read_product
+
+SLOTS = {
+    "I": {"addresses": (0x50,), "cs": 0, "busy": 6},
+    "II": {"addresses": (0x60, 0x74), "cs": 1, "busy": 5},
+    "III": {"addresses": (0x70, 0x76), "cs": 2, "busy": 12},
+}
+PRODUCT_PATTERN = re.compile(rb"BE-IIS-HPP-[A-Za-z0-9_-]+_v[0-9]+")
 
 FIELDS = ("slot", "channel", "name", "enabled", "range_v")
 RESULT_FIELDS = ("timestamp_utc", "elapsed_s", "scan", "slot", "channel",
@@ -68,11 +75,51 @@ def read_profile(source):
     return list(channels.values())
 
 
+def product_from_eeprom(data):
+    match = PRODUCT_PATTERN.search(data)
+    return match.group().decode("ascii") if match else None
+
+
+def read_product(slot, addresses):
+    if slot == "I":
+        path = Path("/proc/device-tree/hat/product")
+        if path.exists():
+            product = path.read_bytes().rstrip(b"\x00").decode("ascii", "replace")
+            return product, str(path)
+
+    errors = []
+    for addr in addresses:
+        for bus in (0, 1):
+            path = Path(f"/sys/bus/i2c/devices/{bus}-{addr:04x}/eeprom")
+            if not path.exists():
+                continue
+            try:
+                product = product_from_eeprom(path.read_bytes())
+                if product:
+                    return product, str(path)
+                errors.append(f"{path}: product string not found")
+            except PermissionError:
+                errors.append(f"{path}: permission denied (run with sudo)")
+            except OSError as exc:
+                errors.append(f"{path}: {exc}")
+    return None, "; ".join(errors) or "EEPROM not found"
+
+
 def discover():
     return {
         slot: dict(zip(("product", "source"), read_product(slot, spec["addresses"])))
         for slot, spec in SLOTS.items()
     }
+
+
+def adc_slots(boards):
+    return {slot for slot, info in boards.items()
+            if (info["product"] or "").startswith("BE-IIS-HPP-ADC-")}
+
+
+def nominal_volts(code, range_v):
+    signed = code - 65536 if code >= 32768 else code
+    return signed * range_v / 32768
 
 
 def plan_scan(channels):
@@ -107,9 +154,8 @@ def verify_register(spi, address, value):
 
 
 @contextmanager
-def hardware(channels, chip, mode, speed, shared_miso):
-    detected = {slot for slot, info in discover().items()
-                if (info["product"] or "").startswith("BE-IIS-HPP-ADC-")}
+def hardware(channels, chip, mode, speed, shared_miso, *, boards=None):
+    detected = adc_slots(discover() if boards is None else boards)
     wanted = {c.slot for c in channels if c.enabled}
     if missing := wanted - detected:
         raise RuntimeError("ADC HAT missing in slot(s) " + ", ".join(sorted(missing)))
@@ -127,7 +173,11 @@ def hardware(channels, chip, mode, speed, shared_miso):
         for slot in sorted(wanted):
             spi = spidev.SpiDev()
             stack.callback(spi.close)
-            spi.open(0, SLOTS[slot]["cs"])
+            cs = SLOTS[slot]["cs"]
+            try:
+                spi.open(0, cs)
+            except FileNotFoundError as exc:
+                raise RuntimeError(f"Slot {slot}: missing /dev/spidev0.{cs}, check the ADC overlay") from exc
             spi.mode = mode
             spi.max_speed_hz = speed
             spi.bits_per_word = 8
@@ -237,12 +287,11 @@ def capture(channels, out, stop, scans, interval, *, simulate=False,
                     for channel, code in zip(step[slot], words):
                         if channel is None:
                             continue
-                        signed = code - 65536 if code >= 32768 else code
                         row = dict(timestamp_utc=timestamp.isoformat(timespec="microseconds"),
                                    elapsed_s=round(elapsed, 6),
                                    scan=scan, slot=slot, channel=channel.channel,
                                    name=channel.name, range_v=channel.range_v,
-                                   raw=code, volts=round(signed * channel.range_v / 32768, 8))
+                                   raw=code, volts=round(nominal_volts(code, channel.range_v), 8))
                         writer.writerow(row)
                         if on_row:
                             on_row(row)
@@ -258,13 +307,17 @@ def output_path(directory, label, simulate):
     return directory / f"{prefix}{stamp}-{label}-{uuid4().hex[:8]}.csv"
 
 
-def add_device_options(parser):
-    parser.add_argument("--simulate", action="store_true")
+def add_hardware_options(parser):
     parser.add_argument("--chip", default="/dev/gpiochip0")
     parser.add_argument("--mode", type=int, choices=range(4), default=2)
     parser.add_argument("--speed", type=int, default=100000)
     parser.add_argument("--shared-miso-safe", dest="shared_miso", action="store_true",
                         help="Allow multiple ADC HATs when all release MISO while deselected")
+
+
+def add_device_options(parser):
+    parser.add_argument("--simulate", action="store_true")
+    add_hardware_options(parser)
 
 
 def device_options(args):

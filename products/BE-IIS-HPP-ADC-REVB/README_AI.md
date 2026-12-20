@@ -2,8 +2,9 @@
 
 Use this guide when writing software for the BE-IIS ADC HAT++ Rev. B on
 Raspberry Pi OS. Start from [adc_capture.py](examples/adc_capture.py) for
-register access and acquisition, and [test_ads8686s.py](examples/test_ads8686s.py)
-for HAT discovery. The software uses standard Linux `spidev` and the
+HAT discovery, register access and acquisition. See
+[test_ads8686s.py](examples/test_ads8686s.py) for a full 16-channel scan.
+The software uses standard Linux `spidev` and
 libgpiod v1 or v2 via [adc_gpio.py](examples/adc_gpio.py). Keep the installer-provided overlays and their basenames.
 
 ## HAT++ position and Linux device mapping

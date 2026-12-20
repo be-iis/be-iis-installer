@@ -9,15 +9,36 @@ communication and all grounded inputs.
 | [`adc_capture.py`](adc_capture.py) | Run CSV capture profiles from the command line |
 | [`adc_web.py`](adc_web.py) | Run the local web interface and Prometheus endpoint |
 | [`adc_wave.py`](adc_wave.py) | Convert recorded CSV data to VCD |
-| [`test_ads8686s.py`](test_ads8686s.py) | Read raw conversion words for SPI diagnostics |
+| [`test_ads8686s.py`](test_ads8686s.py) | Scan all 16 inputs and display voltages and raw words |
 | [`adc_hw_check.py`](adc_hw_check.py) | Check ADC identification and all 16 inputs |
 | [`profiles/example.csv`](profiles/example.csv) | Example capture profile |
 | [`config/`](config/) | Optional systemd, Prometheus and Grafana configuration |
 
+## Quick channel scan
+
+Run the diagnostic from this directory with one ADC HAT installed.
+
+```sh
+sudo python3 test_ads8686s.py
+```
+
+The script checks the device ID, register readback and both ADC test patterns.
+It sets all inputs to ±10 V and samples A0/B0 through A7/B7 in order, discarding
+the first conversion after each switch. Each row shows the HAT slot and the
+two inputs sampled together. A BUSY signal that stays high stops the scan.
+
+For a quick check, connect an undriven B2 to the HAT's isolated analog ground
+(`GND_ISO`). Look for a reading near 0 V on the A2/B2 row. Floating inputs can
+show nonzero voltages. Use `adc_hw_check.py` for a pass/fail test with all
+inputs grounded.
+
+The default is one full scan. Both `--scans N` and the existing `--samples N`
+now request N complete scans. For multiple ADC HATs, use `--shared-miso-safe`
+only after verifying that all devices release MISO when deselected.
+
 ## Profile-based example application
 
-The capture runner and a local web UI use the same CSV profile format. The
-raw diagnostic script is also available for checking SPI communication. Run
+The capture runner and a local web UI use the same CSV profile format. Run
 the following commands from this product's `examples/` directory. Use Python
 3.9 or newer. Simulation uses the Python standard library.
 

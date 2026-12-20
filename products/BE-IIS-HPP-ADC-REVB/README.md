@@ -51,17 +51,18 @@ driver is unnecessary.
    sudo apt install python3-spidev python3-libgpiod
    ```
 
-4. Connect a known input within the configured range. From
-   `products/BE-IIS-HPP-ADC-REVB/examples/`, run the raw diagnostic:
+4. Connect a known signal within ±10 V relative to `GND_ISO`. From
+   `products/BE-IIS-HPP-ADC-REVB/examples/`, scan all 16 inputs:
 
    ```sh
-   sudo python3 test_ads8686s.py --mode 2 --speed 100000
+   sudo python3 test_ads8686s.py
    ```
 
-   The diagnostic reports detected HATs, raw 16-bit A/B words and BUSY levels
-   sampled after the conversion. For both diagnostic and profile capture,
-   specify `--chip` if the header GPIO controller differs from
-   `/dev/gpiochip0`.
+   The diagnostic lists the detected HATs and prints one row per channel
+   pair from A0/B0 to A7/B7, with signed voltages and raw 16-bit words.
+   Use `--scans 5` to repeat the full scan five times. For both diagnostic
+   and profile capture, specify `--chip` if the header GPIO controller
+   differs from `/dev/gpiochip0`.
 
 ## Run the examples without sudo
 
