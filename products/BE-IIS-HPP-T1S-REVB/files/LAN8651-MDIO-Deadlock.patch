@@ -1,0 +1,39 @@
+diff --git a/tools/kernel/t1s_unified_build.sh b/tools/kernel/t1s_unified_build.sh
+index 9c1e5f87cff18712774980199b574ea52e75a411..b1ef097269b7dc4dbc5b080b9be6e41e8b2336da 100755
+--- a/tools/kernel/t1s_unified_build.sh
++++ b/tools/kernel/t1s_unified_build.sh
+@@ -110,19 +110,19 @@ if needed:
+     if marker not in src:
+         raise SystemExit("Missing linux/phy.h include in Microchip source")
+     wrappers = """
+-/* Fallback for kernels lacking the direct Clause-45 PHY helpers. */
++/* phylib calls both MMD callbacks with the MDIO bus lock already held. */
+ static int beiis_microchip_read_mmd_c45(struct phy_device *phydev,
+                                         int devnum, u16 regnum)
+ {
+-    return mdiobus_c45_read(phydev->mdio.bus, phydev->mdio.addr,
+-                            devnum, regnum);
++    return __mdiobus_c45_read(phydev->mdio.bus, phydev->mdio.addr,
++                              devnum, regnum);
+ }
+ 
+ static int beiis_microchip_write_mmd_c45(struct phy_device *phydev,
+                                          int devnum, u16 regnum, u16 val)
+ {
+-    return mdiobus_c45_write(phydev->mdio.bus, phydev->mdio.addr,
+-                             devnum, regnum, val);
++    return __mdiobus_c45_write(phydev->mdio.bus, phydev->mdio.addr,
++                               devnum, regnum, val);
+ }
+ """
+     src = src.replace(marker, marker + "\n" + wrappers, 1)
+@@ -271,7 +271,8 @@ source_record() {
+     if ! grep -q 'genphy_read_mmd_c45' "$PHY_H"; then
+         printf '[COMPAT] Direct Clause-45 MDIO access\n'
+         printf '  Source expectation: genphy_read_mmd_c45/genphy_write_mmd_c45 helpers.\n'
+-        printf '  Target implementation: direct mdiobus_c45_read/mdiobus_c45_write wrappers used by ADIN1140, NCN26000 and Microchip PHY drivers.\n'
++        printf '  Microchip PHY callbacks use __mdiobus_c45_read/write under the existing phylib bus lock.\n'
++        printf '  ADIN1140 and NCN26000 use their local direct Clause-45 wrappers.\n'
+         printf '  Resulting function level: equivalent Clause-45 register access; no known normal-operation restriction.\n\n'
+     fi
+ 
