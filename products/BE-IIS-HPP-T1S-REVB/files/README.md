@@ -29,6 +29,34 @@ sudo python3 scripts/t1s_stack_install.py stage --report build/install-report.js
 After `STAGED: 3 modules`, save the printed rollback command and run
 `sudo reboot`. Avoid unloading a driver stuck in probe.
 
+## If the adin1140.c download fails
+
+The shared build also prepares ADI sources for a Microchip-only test.
+If the original checkout has a successful S2500 v8 build, reuse its source
+cache in the existing test worktree. This checks that the patch is already
+applied and both fixed calls are present before staging. Save the rollback
+command and reboot only after `STAGED: 3 modules`.
+
+```bash
+(
+set -e
+cd ~/lan8651-test
+git apply -R --check products/BE-IIS-HPP-T1S-REVB/files/LAN8651-MDIO-Deadlock.patch
+
+for chip in adin1140 lan865x; do
+    d="build/t1s-source/net-next-s2500-v8-$chip"
+    mkdir -p "$d"
+    cp -a "$HOME/be-iis-installer/$d"/{drivers,include,.beiis-s2500-v8-ready} "$d/"
+done
+
+python3 scripts/install_tasks.py --rebuild microchip
+phy=build/t1s-unified/microchip/microchip_t1s.c
+grep -F 'return __mdiobus_c45_read(' "$phy"
+grep -F 'return __mdiobus_c45_write(' "$phy"
+sudo python3 scripts/t1s_stack_install.py stage --report build/install-report.json
+)
+```
+
 ## Verify after reboot
 
 With the LAN8651 in slot I and the ADC in slot II, expect `live` and a
