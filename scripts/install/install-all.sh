@@ -8,8 +8,8 @@ STAGES=(
     01_install_eepdump.sh
     02_install-mods.sh
     02b_install-built-modules.sh
-    03_install-overlays.sh
     04_install_hatpp_service.sh
+    03_install-overlays.sh
     05_install-udev-rules.sh
     06_I2C_VC_ena.sh
 )
@@ -108,12 +108,20 @@ run_stage system-packages install_packages \
     device-tree-compiler pkg-config wget curl bc kmod automake autoconf libtool \
     i2c-tools systemd udev
 # Older Pi images may already supply dtoverlay through a different package.
+if ! command -v pinctrl >/dev/null; then
+    run_stage pinctrl "${apt_get[@]}" install -y raspi-utils-core
+fi
 if ! command -v dtoverlay >/dev/null; then
     run_stage dtoverlay "${apt_get[@]}" install -y raspi-utils-dt
 fi
 run_stage kernel-build-environment bash "$ROOT/scripts/bootstrap/prepare-rpi-build-env.sh"
 
 for name in "${STAGES[@]}"; do
+    # Do not publish a reset-holding firmware alias without its boot service.
+    if [[ "$name" == 03_install-overlays.sh && " ${FAILED_STAGES[*]} " == *" 04_install_hatpp_service.sh "* ]]; then
+        log "Skipping overlays because the HPP loader was not installed."
+        continue
+    fi
     args=()
     case "$name" in
         02_install-mods.sh) args=(--for-install --report "$RUN_REPORT" -- "$@") ;;

@@ -1,8 +1,7 @@
 // Raspberry Pi DT overlay: Microchip KSZ8851 on SPI0 (CE0)
 // IRQ: BCM GPIO6 (falling edge)
 // CE0: BCM GPIO8 (falling edge)
-// SPI must be enabled in config.txt:
-//     dtparam=spi=on
+// SPI0 is configured by the HPP base overlay.
 //
 // Supported Raspberry Pi models (SPI0-based):
 //   - Raspberry Pi Zero / Zero W / Zero 2 W
@@ -33,13 +32,6 @@
 			#size-cells = <0>;
 			status = "okay";
 
-			/* Reserve all three chip-selects already in the boot overlay */
-			num-cs = <3>;
-			cs-gpios =
-				<&gpio 8  GPIO_ACTIVE_LOW>,   /* I   -> CE0 */
-				<&gpio 7  GPIO_ACTIVE_LOW>,   /* II  -> CE1 */
-				<&gpio 16 GPIO_ACTIVE_LOW>;   /* III -> CS2 */
-
 			ksz8851_i: ethernet@0 {
 				compatible = "micrel,ks8851";
 				reg = <0>;
@@ -56,14 +48,6 @@
 		};
 	};
 
-	/* disable spidev on CE0 because CE0 is used by this BE-IIS HAT++ device */
-	fragment@1 {
-		target = <&spidev0>;
-		__overlay__ {
-			status = "disabled";
-		};
-	};
-	
 	/* GPIO6 as input, pull-up (IRQ pin) */
 	fragment@2 {
 	    target = <&gpio>;
@@ -75,70 +59,11 @@
 		};
 	    };
 	};
-	
-	
-	/* disable spidev on CE1 to keep the second chip-select free for BE-IIS HAT++ use */
-	fragment@3 {
-		target = <&spidev1>;
-		__overlay__ {
-		status = "disabled";
-		};
-	};
 
-	fragment@9 {
-	target = <&i2c0>;
-	__overlay__ {
-		#address-cells = <1>;
-		#size-cells = <0>;
-
-		ee50: eeprom@50 {
-			compatible = "atmel,24c32";
-			reg = <0x50>;
-			status = "okay";
-		};
-		
-		ee60: eeprom@60 {
-			compatible = "atmel,24c32";
-			reg = <0x60>;
-			status = "okay";
-		};
-
-		ee70: eeprom@70 {
-			compatible = "atmel,24c32";
-			reg = <0x70>;
-			status = "okay";
-		};
-		
-		ee74: eeprom@74 {
-			compatible = "atmel,24c32";
-			reg = <0x74>;
-			status = "okay";
-		};
-		
-		ee76: eeprom@76 {
-			compatible = "atmel,24c32";
-			reg = <0x76>;
-			status = "okay";
-		};
-	};
-};
-
-fragment@10 {
-	target = <&gpio>;
-	__overlay__ {
-		be_iis_porst: be-iis-porst {
-			gpio-hog;
-			gpios = <13 GPIO_ACTIVE_HIGH>;
-			output-high;
-			line-name = "BE-IIS-Power-on-reset";
-		};
-	};
-};
 	__overrides__ {
 		speed   = <&ksz8851_i>, "spi-max-frequency:0";
 	};
 };
-
 
 /*
  * Brechel Electronic

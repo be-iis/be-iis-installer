@@ -1,0 +1,10 @@
+// Keep the POWER current declaration available to firmware before Linux.
+/include/ "BE-IIS-HPP.dts"
+/ {
+    fragment@6 {
+        target-path = "/chosen";
+        __overlay__ {
+            power_supply_hat: power { hat_current_supply = <5000>; };
+        };
+    };
+};

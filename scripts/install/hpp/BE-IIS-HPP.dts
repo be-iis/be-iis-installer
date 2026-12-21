@@ -1,0 +1,59 @@
+// SPDX-License-Identifier: GPL-2.0-only
+// Firmware stage. No product may probe until be-iis-hatpp releases GPIO13.
+/dts-v1/;
+/plugin/;
+
+/ {
+    compatible = "brcm,bcm2835", "brcm,bcm2711", "brcm,bcm2712";
+
+    fragment@0 {
+        target = <&spi0>;
+        __overlay__ {
+            status = "okay";
+            num-cs = <3>;
+            cs-gpios = <&gpio 8 1>, <&gpio 7 1>, <&gpio 16 1>;
+        };
+    };
+    fragment@1 { target = <&spidev0>; __overlay__ { status = "disabled"; }; };
+    fragment@2 { target = <&spidev1>; __overlay__ { status = "disabled"; }; };
+    fragment@3 { target = <&i2c1>; __overlay__ { status = "okay"; }; };
+
+    fragment@4 {
+        target = <&i2c0>;
+        __overlay__ {
+            #address-cells = <1>;
+            #size-cells = <0>;
+            status = "okay";
+            eeprom@50 { compatible = "atmel,24c32"; reg = <0x50>; };
+            eeprom@60 { compatible = "atmel,24c32"; reg = <0x60>; };
+            eeprom@70 { compatible = "atmel,24c32"; reg = <0x70>; };
+            eeprom@74 { compatible = "atmel,24c32"; reg = <0x74>; };
+            eeprom@76 { compatible = "atmel,24c32"; reg = <0x76>; };
+        };
+    };
+
+    fragment@5 {
+        target = <&gpio>;
+        __overlay__ {
+            be-iis-reset-hold {
+                gpio-hog;
+                gpios = <13 0>;
+                output-low;
+                line-name = "BE-IIS-reset-hold";
+                status = "okay";
+            };
+            be-iis-porst {
+                gpio-hog;
+                gpios = <13 0>;
+                output-high;
+                line-name = "BE-IIS-Power-on-reset";
+                status = "disabled";
+            };
+            beiis_convert_pin: beiis-convert-pin {
+                brcm,pins = <23>;
+                brcm,function = <1>;
+                brcm,pull = <0>;
+            };
+        };
+    };
+};

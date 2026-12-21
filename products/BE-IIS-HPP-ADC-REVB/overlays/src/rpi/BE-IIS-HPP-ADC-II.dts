@@ -17,10 +17,6 @@
             #address-cells = <1>;
             #size-cells = <0>;
             status = "okay";
-            num-cs = <3>;
-            cs-gpios = <&gpio 8 GPIO_ACTIVE_LOW>,
-                       <&gpio 7 GPIO_ACTIVE_LOW>,
-                       <&gpio 16 GPIO_ACTIVE_LOW>;
 
             adc@1 {
                 compatible = "rohm,dh2228fv";
@@ -35,8 +31,4 @@
         };
     };
 
-    fragment@1 {
-        target = <&spidev1>;
-        __overlay__ { status = "disabled"; };
-    };
 };

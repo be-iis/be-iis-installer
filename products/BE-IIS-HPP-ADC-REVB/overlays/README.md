@@ -13,8 +13,9 @@ matching kernel headers and the device-tree compiler installed:
 make -C src/rpi
 ```
 
-The build writes the compiled overlays to `build/rpi/`. The [BE-IIS
-installer](../../../README.md) builds and copies these files to the
-Raspberry Pi boot overlay directory. The filenames match the HAT EEPROM
-entries. See the [overlay source guide](src/rpi/README.md) for the exact
-basenames.
+The build writes the compiled overlays to `build/rpi/`.
+
+Use the [HPP installer](../../../platform/raspberry-pi-os/README.md) to
+install these files. The position-I EEPROM name selects the common boot
+overlay. The service loads the ADC driver overlay as `BE-IIS-HPP-ADC-I-device`.
+Do not copy the position-I product binary over the boot alias.

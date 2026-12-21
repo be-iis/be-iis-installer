@@ -28,14 +28,19 @@ class PowerOverlays(unittest.TestCase):
             (build / "obsolete.dtbo").touch()
             # Redirect the copied shell script's absolute boot paths into the fixture.
             script = root / "scripts/install/03_install-overlays.sh"
-            local = script.read_text().replace("/boot/", "./boot/").replace("sudo install ", "install ")
+            local = script.read_text().replace("/boot/", "./boot/").replace("sudo ", "")
             for path in ("boot/overlays", "boot/firmware/overlays"):
                 destination = root / path
                 destination.mkdir(parents=True)
                 subprocess.run(["bash", "-s", "--", root, report], cwd=root,
                                input=local, text=True, check=True, capture_output=True)
-                self.assertEqual({p.name for p in destination.iterdir()}, FILES)
+                self.assertEqual({p.name for p in destination.iterdir()}, FILES | {
+                    "BE-IIS-HPP.dtbo", "BE-IIS-HPP-RELEASE.dtbo",
+                    "BE-IIS-HPP-POWER-BASE.dtbo", "BE-IIS-HPP-POWER-I-device.dtbo"})
+                self.assertEqual((destination / "BE-IIS-HPP-POWER-I.dtbo").read_bytes(),
+                                 (destination / "BE-IIS-HPP-POWER-BASE.dtbo").read_bytes())
                 for name in FILES:
-                    blob = (destination / name).read_bytes()
+                    runtime = name.replace("HPP-POWER-I.", "HPP-POWER-I-device.")
+                    blob = (destination / runtime).read_bytes()
                     self.assertEqual(blob[:4], bytes.fromhex("d00dfeed"))
                     self.assertEqual(blob, (build / name).read_bytes())

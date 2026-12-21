@@ -18,10 +18,6 @@
             #address-cells = <1>;
             #size-cells = <0>;
             status = "okay";
-            num-cs = <3>;
-            cs-gpios = <&gpio 8 GPIO_ACTIVE_LOW>,
-                       <&gpio 7 GPIO_ACTIVE_LOW>,
-                       <&gpio 16 GPIO_ACTIVE_LOW>;
 
             ethernet@1 {
                 compatible = "onnn,s2500";
@@ -36,10 +32,6 @@
         };
     };
 
-    fragment@1 {
-        target = <&spidev1>;
-        __overlay__ { status = "disabled"; };
-    };
     fragment@2 {
         target = <&gpio>;
         __overlay__ {
