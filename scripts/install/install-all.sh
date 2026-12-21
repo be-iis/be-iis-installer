@@ -119,6 +119,7 @@ for name in "${STAGES[@]}"; do
         02_install-mods.sh) args=(--for-install --report "$RUN_REPORT" -- "$@") ;;
         02b_install-built-modules.sh) args=("$RUN_REPORT") ;;
         03_install-overlays.sh) args=("$ROOT" "$RUN_REPORT") ;;
+        06_I2C_VC_ena.sh) args=("$RUN_REPORT") ;;
     esac
     run_stage "$name" bash "$SCRIPT_DIR/$name" "${args[@]}"
 done

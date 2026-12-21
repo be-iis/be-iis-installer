@@ -37,3 +37,9 @@ if [ "$REBOOT_REQUIRED" = "1" ]; then
 else
     echo "[INFO] No reboot required"
 fi
+
+# Full installs only. Never pulse the shared reset on a running stack.
+if [[ -s "${1:-}" ]]; then
+    script_dir="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+    sudo python3 "$script_dir/adc_boot_reset.py" install --report "$1"
+fi
