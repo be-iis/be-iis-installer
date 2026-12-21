@@ -92,13 +92,30 @@ t1s_kernel_branch() {
 }
 
 t1s_fetch() {
-    local url="$1" dst="$2"
-    mkdir -p "$(dirname "$dst")"
-    wget -q --timeout=15 --tries=2 -O "$dst.tmp" "$url" || {
-        rm -f "$dst.tmp"
-        return 1
-    }
-    mv "$dst.tmp" "$dst"
+    local url="$1" dst="$2" tmp attempt rc detail
+    mkdir -p "$(dirname "$dst")" || return 1
+    tmp=$(mktemp "$dst.tmp.XXXXXXXX") || return 1
+    for attempt in 1 2 3 4; do
+        if detail=$(LC_ALL=C wget -nv --timeout=15 --tries=1 -O "$tmp" "$url" 2>&1); then
+            if [[ -s "$tmp" ]]; then
+                mv -f "$tmp" "$dst" && return 0
+                break
+            fi
+            rc=0
+            detail="Empty response"
+        else
+            rc=$?
+        fi
+        t1s_warn "Download $attempt/4 failed for $url (wget $rc): $detail"
+        # Missing optional files on the baseline are expected. Do not
+        # delay fallback or retry permanent authentication/TLS failures.
+        case "$rc:$detail" in
+            8:*"ERROR 404:"*|8:*"ERROR 410:"*|8:*"ERROR 401:"*|8:*"ERROR 403:"*|[12356]:*) break ;;
+        esac
+        if (( attempt < 4 )); then sleep "$((1 << (attempt - 1)))"; fi
+    done
+    rm -f "$tmp"
+    return 1
 }
 
 t1s_common_files() {
@@ -211,7 +228,7 @@ t1s_prepare_upstream_72() {
     while IFS= read -r path; do
         [[ -n "$path" ]] || continue
         if ! t1s_fetch "$base/$path" "$tree/$path"; then
-            t1s_warn "Linux 7.2 does not provide $path for $target"
+            t1s_warn "Cannot fetch Linux v7.2 $path for $target"
             rm -rf "$tree"
             return 1
         fi
@@ -371,7 +388,7 @@ t1s_prepare_source() {
         return 0
     fi
 
-    t1s_warn "Linux v7.2 lacks the complete $target source set."
+    t1s_warn "Could not prepare the Linux v7.2 $target source set."
     t1s_warn "Falling back to the later upstream S2500 $S2500_SERIES_VERSION patch series."
     t1s_warn "No complete Raspberry Pi or Linux kernel tree will be cloned."
 
@@ -402,7 +419,7 @@ t1s_prepare_source() {
             [[ -n "$path" ]] || continue
             [[ -f "$tree/$path" ]] && continue
             t1s_fetch "$raw/$path" "$tree/$path" ||
-                t1s_die "Required upstream source not found: $path ($raw)"
+                t1s_die "Unable to download required source: $raw/$path"
         done < <(t1s_target_files "$target")
     fi
 
