@@ -37,11 +37,15 @@ if [[ -f "$tree/__symbols__/gpio" ]]; then
     fi
 fi
 
-# Alternate addresses are the same physical slots, not extra chip selects.
-declare -A instances=([50]=I [60]=II [74]=II [70]=III [76]=III)
+# Address selects the global node. II and III are local product variants
+# which can also occupy IV and V. Never key ownership by the suffix.
+declare -A nodes=([50]=I [60]=II [70]=III [74]=IV [76]=V)
+profiles=/boot/firmware/overlays/hatpp-profiles
+[[ -d /boot/firmware/overlays ]] || profiles=/boot/overlays/hatpp-profiles
 declare -A loaded=()
-for addr in 50 60 74 70 76; do
-    inst="${instances[$addr]}"
+declare -A owners=()
+for addr in 50 60 70 74 76; do
+    inst="${nodes[$addr]}"
     eep="/sys/bus/i2c/devices/0-00$addr/eeprom"
     if [[ "$inst" == I && "$hpp" == 0 ]]; then
         continue
@@ -61,16 +65,35 @@ for addr in 50 60 74 70 76; do
         continue
     fi
     [[ -n "$overlay" ]] || continue
-    if [[ ! "$overlay" =~ ^BE-IIS-HPP-[A-Za-z0-9_-]+-${inst}$ ]]; then
-        echo "BE-IIS $inst ($addr): unexpected overlay name" >&2
+    # Never pass a path, option, parameter or unregistered third-party
+    # name from an EEPROM to the privileged overlay loader.
+    if [[ ! "$overlay" =~ ^[A-Za-z0-9][A-Za-z0-9_-]{0,83}$ ]]; then
+        echo "BE-IIS $inst ($addr): invalid overlay name" >&2
         failed=1
         continue
     fi
-    if [[ -n "${loaded[$inst]:-}" ]]; then
-        echo "BE-IIS $inst: multiple descriptors for one slot" >&2
+    if [[ "$overlay" == BE-IIS-HPP-* ]]; then
+        case "$inst" in
+            I) variant=I ;;
+            II|IV) variant=II ;;
+            III|V) variant=III ;;
+        esac
+        if [[ "$overlay" != BE-IIS-HPP-?*-"$variant" ]]; then
+            echo "BE-IIS $inst ($addr): unexpected local variant" >&2
+            failed=1
+            continue
+        fi
+    elif [[ ! -f "$profiles/$overlay" || "$(<"$profiles/$overlay")" != "$inst" ]]; then
+        echo "HPP $inst ($addr): no matching installed profile for $overlay" >&2
         failed=1
         continue
     fi
+    if [[ -n "${owners[$overlay]:-}" ]]; then
+        echo "HPP $inst ($addr): $overlay already assigned to ${owners[$overlay]}" >&2
+        failed=1
+        continue
+    fi
+    owners[$overlay]="$inst"
     if [[ "$inst" == I ]]; then
         overlay+="-device"
     fi
