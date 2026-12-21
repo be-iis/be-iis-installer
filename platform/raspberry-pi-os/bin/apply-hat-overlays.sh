@@ -9,53 +9,85 @@ echo ""
 
 echo "BE-IIS [1/2] Scanning BE-IIS HAT++ EEPROMs..."
 
-# Instance mapping
-declare -A INSTANCE_MAP=(
-    ["0-0050"]="I"
-    ["0-0060"]="II"
-    ["0-0070"]="III"
-    ["0-0074"]="IV"
-    ["0-0076"]="V"
-)
-
-for eep in \
-    /sys/bus/i2c/devices/0-0050/eeprom \
-    /sys/bus/i2c/devices/0-0060/eeprom \
-    /sys/bus/i2c/devices/0-0070/eeprom \
-    /sys/bus/i2c/devices/0-0074/eeprom \
-    /sys/bus/i2c/devices/0-0076/eeprom
-do
-    if [ -e "$eep" ]; then
-
-        addr="$(basename "$(dirname "$eep")")"
-        inst="${INSTANCE_MAP[$addr]}"
-
-        if ! overlay="$(eepdump "$eep" | awk -F'"' '/^dt_blob /{print $2}')"; then
-            echo "BE-IIS Instance $inst ($addr): EEPROM read failed" >&2
-            failed=1
-            continue
-        fi
-
-        if [ -n "$overlay" ]; then
-            if [ "$inst" = "I" ]; then
-                echo "BE-IIS Instance $inst ($addr): HAT detected → $overlay"
-                echo "BE-IIS Instance $inst ($addr): Base instance (overlay handled by HAT+ autodetect)"
-            else
-                echo "BE-IIS Instance $inst ($addr): HAT detected → $overlay"
-                echo "BE-IIS Instance $inst ($addr): Applying overlay..."
-                if ! dtoverlay "$overlay"; then
-                    echo "BE-IIS Instance $inst ($addr): Failed to apply $overlay" >&2
-                    failed=1
-                    continue
-                fi
-                echo "BE-IIS Instance $inst ($addr): Overlay applied"
+# Only the new firmware overlay owns the reset hold node. Legacy boot
+# overlays already registered slot I and must never be reset in service.
+tree=/proc/device-tree
+hpp=0
+if [[ -f "$tree/__symbols__/gpio" ]]; then
+    gpio="$tree$(tr -d '\0' < "$tree/__symbols__/gpio")"
+    if [[ -d "$gpio/be-iis-reset-hold" ]]; then
+        hpp=1
+        state="$(tr -d '\0' < "$gpio/be-iis-reset-hold/status")"
+        if [[ "$state" == okay ]]; then
+            # A second service invocation must never pulse a live stack.
+            if ! pinctrl get 13 | grep -Eq '\| lo([[:space:]]|$)'; then
+                echo "GPIO13 is not held low, refusing to start HPP devices" >&2
+                exit 1
             fi
-
-        else
-            echo "BE-IIS Instance $inst ($addr): EEPROM present, no overlay"
+            sleep 0.1
+            dtoverlay BE-IIS-HPP-RELEASE
+        fi
+        sleep 0.02
+        if [[ "$(tr -d '\0' < "$gpio/be-iis-reset-hold/status")" != disabled ||
+              "$(tr -d '\0' < "$gpio/be-iis-porst/status")" != okay ]] ||
+           ! pinctrl get 13 | grep -Eq '\| hi([[:space:]]|$)'; then
+            echo "GPIO13 reset release failed, refusing to start HPP devices" >&2
+            exit 1
         fi
     fi
+fi
+
+# Alternate addresses are the same physical slots, not extra chip selects.
+declare -A instances=([50]=I [60]=II [74]=II [70]=III [76]=III)
+declare -A loaded=()
+for addr in 50 60 74 70 76; do
+    inst="${instances[$addr]}"
+    eep="/sys/bus/i2c/devices/0-00$addr/eeprom"
+    if [[ "$inst" == I && "$hpp" == 0 ]]; then
+        continue
+    fi
+    if [[ "$inst" == I ]]; then
+        for attempt in {1..50}; do
+            [[ ! -e "$eep" ]] || break
+            sleep 0.1
+        done
+    fi
+    if [[ ! -e "$eep" ]]; then
+        continue
+    fi
+    if ! overlay="$(eepdump "$eep" | awk -F'"' '/^dt_blob /{print $2}')"; then
+        echo "BE-IIS $inst ($addr): EEPROM read failed" >&2
+        failed=1
+        continue
+    fi
+    [[ -n "$overlay" ]] || continue
+    if [[ ! "$overlay" =~ ^BE-IIS-HPP-[A-Za-z0-9_-]+-${inst}$ ]]; then
+        echo "BE-IIS $inst ($addr): unexpected overlay name" >&2
+        failed=1
+        continue
+    fi
+    if [[ -n "${loaded[$inst]:-}" ]]; then
+        echo "BE-IIS $inst: multiple descriptors for one slot" >&2
+        failed=1
+        continue
+    fi
+    if [[ "$inst" == I ]]; then
+        overlay+="-device"
+    fi
+    echo "BE-IIS $inst ($addr): $overlay"
+    if dtoverlay -l | awk -v needle="$overlay" '$2 == needle {seen=1} END {exit !seen}'; then
+        echo "Already applied"
+    elif ! dtoverlay "$overlay"; then
+        echo "Failed to apply $overlay" >&2
+        failed=1
+        continue
+    fi
+    loaded[$inst]="$overlay"
 done
+if [[ "$hpp" == 1 && -z "${loaded[I]:-}" ]]; then
+    echo "BE-IIS HPP: missing slot I product" >&2
+    failed=1
+fi
 
 echo ""
 echo "BE-IIS [2/2] Loading BE-IIS kernel modules..."

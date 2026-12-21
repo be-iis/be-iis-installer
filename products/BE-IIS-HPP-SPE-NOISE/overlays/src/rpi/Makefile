@@ -9,6 +9,6 @@ $(BUILD_ROOT)/%.dtbo: %.dts
 	mkdir -p $(BUILD_ROOT)
 	$(DTC) -@ -I dts -O dtb -o $@ $<
 install: all
-	for f in $(OVERLAYS); do install -D -m 0644 $(BUILD_ROOT)/$$f.dtbo /boot/firmware/overlays/$$f.dtbo; done
+	sudo bash ../../../../../scripts/install/hpp/install.sh /boot/firmware/overlays $(DTBOS)
 clean:
 	rm -rf $(BUILD_ROOT)

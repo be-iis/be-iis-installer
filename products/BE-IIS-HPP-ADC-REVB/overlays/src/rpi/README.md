@@ -10,5 +10,5 @@ these names when building and installing the overlays.
 | III | `BE-IIS-HPP-ADC-III` |
 
 The Makefile compiles the overlays into `overlays/build/rpi/` within the
-product directory. The BE-IIS installer copies them to the Raspberry Pi boot
-overlay directory. See the [product guide](../../../README.md) for setup.
+product directory. Use the [installer](../../README.md) to install the firmware
+alias and the separate slot-I product file together.

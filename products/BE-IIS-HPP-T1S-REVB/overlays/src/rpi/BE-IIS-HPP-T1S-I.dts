@@ -1,8 +1,7 @@
 // Raspberry Pi DT overlay: Microchip LAN8651/LAN8650 on SPI0 (CE0)
 // IRQ: BCM GPIO6 (falling edge)
 // CE0: BCM GPIO8 (falling edge)
-// SPI must be enabled in config.txt:
-//     dtparam=spi=on
+// SPI0 is configured by the HPP base overlay.
 //
 // Supported Raspberry Pi models (SPI0-based):
 //   - Raspberry Pi Zero / Zero W / Zero 2 W
@@ -16,7 +15,6 @@
 //   - Uses SPI0 + CE0
 //   - Uses BCM GPIO numbering
 //   - Works across bcm2835 / bcm2711 / bcm2712
-
 
 /dts-v1/;
 /plugin/;
@@ -38,14 +36,6 @@
 			#address-cells = <1>;
 			#size-cells = <0>;
 			status = "okay";
-			
-
-			/* Extend SPI0 to 3 chip-selects */
-			num-cs = <3>;
-			cs-gpios =
-				<&gpio 8  GPIO_ACTIVE_LOW>,   /* CE0 */
-				<&gpio 7  GPIO_ACTIVE_LOW>,   /* CE1 */
-				<&gpio 16 GPIO_ACTIVE_LOW>;   /* CS2 */
 
 			/*
 			 * LAN865x on SPI0, chip select 0 (CE0)
@@ -72,13 +62,6 @@
 		};
 	};
 
-	/* disable spidev on CE0 because CE0 is used by this BE-IIS HAT++ device */
-	fragment@1 {
-		target = <&spidev0>;
-		__overlay__ {
-			status = "disabled";
-		};
-	};
 	/* GPIO6 as input, pull-up (IRQ pin) */
 	fragment@2 {
 	    target = <&gpio>;
@@ -90,64 +73,6 @@
 		};
 	    };
 	};
-	
-	/* disable spidev on CE1 to keep the second chip-select free for BE-IIS HAT++ use */
-	fragment@3 {
-		target = <&spidev1>;
-		__overlay__ {
-		status = "disabled";
-		};
-	};
-
-	fragment@9 {
-	target = <&i2c0>;
-	__overlay__ {
-		#address-cells = <1>;
-		#size-cells = <0>;
-
-		ee50: eeprom@50 {
-			compatible = "atmel,24c32";
-			reg = <0x50>;
-			status = "okay";
-		};
-		
-		ee60: eeprom@60 {
-			compatible = "atmel,24c32";
-			reg = <0x60>;
-			status = "okay";
-		};
-
-		ee70: eeprom@70 {
-			compatible = "atmel,24c32";
-			reg = <0x70>;
-			status = "okay";
-		};
-		
-		ee74: eeprom@74 {
-			compatible = "atmel,24c32";
-			reg = <0x74>;
-			status = "okay";
-		};
-		
-		ee76: eeprom@76 {
-			compatible = "atmel,24c32";
-			reg = <0x76>;
-			status = "okay";
-		};
-	};
-};
-
-fragment@10 {
-	target = <&gpio>;
-	__overlay__ {
-		be_iis_porst: be-iis-porst {
-			gpio-hog;
-			gpios = <13 GPIO_ACTIVE_HIGH>;
-			output-high;
-			line-name = "BE-IIS-Power-on-reset";
-		};
-	};
-};
 
 	__overrides__ {
 

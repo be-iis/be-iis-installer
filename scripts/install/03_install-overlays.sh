@@ -89,9 +89,16 @@ for product_dir in "$PRODUCTS_DIR"/BE-IIS*; do
         unset 'eligible[$key]'
         found_dtbo=1
 
-        log "Copying $(basename "$dtbo")"
-        if ! sudo install -D -m 0644 "$dtbo" "$OVERLAY_DST/$(basename "$dtbo")"; then
-            warn "Failed to install $product_name overlay $(basename "$dtbo")"
+        if [[ "$stem" == BE-IIS-HPP-*-I ]]; then
+            # The EEPROM basename is consumed by firmware. Keep the product
+            # driver under a different name for the post-reset systemd stage.
+            if ! sudo bash "$REPO_ROOT/scripts/install/hpp/install.sh" "$OVERLAY_DST" "$dtbo"; then
+                warn "Failed to install HPP stack for $stem"
+                failed=1
+                continue
+            fi
+        elif ! sudo install -D -m 0644 "$dtbo" "$OVERLAY_DST/$stem.dtbo"; then
+            warn "Failed to install $stem"
             failed=1
             continue
         fi

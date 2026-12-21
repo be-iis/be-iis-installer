@@ -30,11 +30,7 @@ $(BUILD_ROOT)/%.dtbo: %.dts adin2111-mdio.dtsi
 	$(DTC) -@ -I dts -O dtb -o $@ $(BUILD_ROOT)/$*.tmp.dts
 
 install: all
-	for f in $(OVERLAYS); do \
-		sudo install -D -m 0644 \
-			$(BUILD_ROOT)/$$f.dtbo \
-			/boot/firmware/overlays/$$f.dtbo; \
-	done
+	sudo bash ../../../../../scripts/install/hpp/install.sh /boot/firmware/overlays $(DTBOS)
 
 clean:
 	rm -rf $(BUILD_ROOT)

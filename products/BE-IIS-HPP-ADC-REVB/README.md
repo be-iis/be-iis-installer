@@ -83,35 +83,3 @@ sudo usermod -aG spi,gpio "$USER"
 
 Log out and back in before running `python3 test_ads8686s.py`. Discovery at
 positions II and III also requires read access to the HAT EEPROM in sysfs.
-
-## Shared reset at boot
-
-The full installer adds an early reset only when the corresponding ADC
-overlay built successfully, an ADC is detected in position I, II or III,
-and the running device tree contains the BE-IIS GPIO13 active-high
-output-high hog. Position I can be identified via the HAT product string.
-Additional positions require accessible bus 0 EEPROMs and `eepdump`.
-A stack without the release hog (including the standalone POWER HAT
-profile) is skipped. On a first installation, reboot to load the
-position-I overlay and run the check again if detection was skipped.
-
-From the repository root, use these commands to inspect or install only
-the reset setting without replacing any kernel modules or overlays.
-
-```sh
-sudo python3 scripts/install/adc_boot_reset.py check
-sudo python3 scripts/install/adc_boot_reset.py install
-```
-
-The installer saves a backup beside the boot configuration and appends
-`gpio=13=op,dl` under `[all]` in `/boot/firmware/config.txt` (legacy
-`/boot/config.txt`). Includes, conflicting GPIO13 assignments and edited
-reset blocks require manual review. On the next boot the firmware drives
-GPIO13 low and the position-I overlay releases it during kernel startup.
-The duration depends on boot timing. This affects the entire stack.
-Never pulse GPIO13 on a running LAN865x stack as this can interrupt traffic.
-
-Before changing to a stack without the release hog, remove the managed
-block with `sudo python3 scripts/install/adc_boot_reset.py remove`.
-Removal also works without a connected ADC. Neither operation toggles
-the live GPIO or reboots the Pi.

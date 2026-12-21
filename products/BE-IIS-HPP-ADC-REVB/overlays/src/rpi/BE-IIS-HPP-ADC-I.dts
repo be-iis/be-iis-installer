@@ -17,10 +17,6 @@
             #address-cells = <1>;
             #size-cells = <0>;
             status = "okay";
-            num-cs = <3>;
-            cs-gpios = <&gpio 8 GPIO_ACTIVE_LOW>,
-                       <&gpio 7 GPIO_ACTIVE_LOW>,
-                       <&gpio 16 GPIO_ACTIVE_LOW>;
 
             adc@0 {
                 compatible = "rohm,dh2228fv";
@@ -35,33 +31,4 @@
         };
     };
 
-    fragment@1 {
-        target = <&spidev0>;
-        __overlay__ { status = "disabled"; };
-    };
-    /* Keep spare HAT++ chip selects and identification resources available. */
-    fragment@3 { target = <&spidev1>; __overlay__ { status = "disabled"; }; };
-    fragment@9 {
-        target = <&i2c0>;
-        __overlay__ {
-            #address-cells = <1>;
-            #size-cells = <0>;
-            eeprom@50 { compatible = "atmel,24c32"; reg = <0x50>; status = "okay"; };
-            eeprom@60 { compatible = "atmel,24c32"; reg = <0x60>; status = "okay"; };
-            eeprom@70 { compatible = "atmel,24c32"; reg = <0x70>; status = "okay"; };
-            eeprom@74 { compatible = "atmel,24c32"; reg = <0x74>; status = "okay"; };
-            eeprom@76 { compatible = "atmel,24c32"; reg = <0x76>; status = "okay"; };
-        };
-    };
-    fragment@10 {
-        target = <&gpio>;
-        __overlay__ {
-            be_iis_porst: be-iis-porst {
-                gpio-hog;
-                gpios = <13 GPIO_ACTIVE_HIGH>;
-                output-high;
-                line-name = "BE-IIS-Power-on-reset";
-            };
-        };
-    };
 };

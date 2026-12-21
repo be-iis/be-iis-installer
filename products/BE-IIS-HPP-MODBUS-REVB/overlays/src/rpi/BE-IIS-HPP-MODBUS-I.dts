@@ -16,13 +16,11 @@
 //   - Works across bcm2835 / bcm2711 / bcm2712
 //   - INT_N is usually active low, therefore LEVEL_LOW is used here
 
-
 /dts-v1/;
 /plugin/;
 
 #include <dt-bindings/interrupt-controller/irq.h>
 #include <dt-bindings/gpio/gpio.h>
-
 
 / {
 	compatible = "brcm,bcm2835", "brcm,bcm2711", "brcm,bcm2712";
@@ -52,22 +50,6 @@
 		};
 	};
 
-	/* disable spidev on CE0 so the kernel can bind the LAN865x driver */
-	fragment@1 {
-		target = <&spidev0>;
-		__overlay__ {
-			status = "disabled";
-		};
-	};
-	
-	/* disable spidev on CE1 so the kernel can bind the LAN865x driver */
-	fragment@3 {
-		target = <&spidev1>;
-		__overlay__ {
-		status = "disabled";
-		};
-	};
-	
 	/* GPIO6 as input, pull-up (IRQ pin) */
 	fragment@2 {
 	    target = <&gpio>;
@@ -78,57 +60,6 @@
 		    brcm,pull = <2>;
 		};
 	    };
-	};
-	
-	
-	fragment@9 {
-		target = <&i2c0>;
-		__overlay__ {
-			#address-cells = <1>;
-			#size-cells = <0>;
-
-			ee50: eeprom@50 {
-				compatible = "atmel,24c32";
-				reg = <0x50>;
-				status = "okay";
-			};
-			
-			ee60: eeprom@60 {
-				compatible = "atmel,24c32";
-				reg = <0x60>;
-				status = "okay";
-			};
-
-			ee70: eeprom@70 {
-				compatible = "atmel,24c32";
-				reg = <0x70>;
-				status = "okay";
-			};
-			
-			ee74: eeprom@74 {
-				compatible = "atmel,24c32";
-				reg = <0x74>;
-				status = "okay";
-			};
-			
-			ee76: eeprom@76 {
-				compatible = "atmel,24c32";
-				reg = <0x76>;
-				status = "okay";
-			};
-		};
-	};
-
-	fragment@10 {
-		target = <&gpio>;
-		__overlay__ {
-			be_iis_porst: be-iis-porst {
-				gpio-hog;
-				gpios = <13 GPIO_ACTIVE_HIGH>;
-				output-high;
-				line-name = "BE-IIS-Power-on-reset";
-			};
-		};
 	};
 
 	fragment@30 {
