@@ -19,12 +19,10 @@ for tool in make modinfo python3; do t1s_require "$tool"; done
 # The actual OA-TC6 provider is built below as an independent module, before
 # the MAC-PHY modules are compiled in parallel against its Module.symvers.
 BEIIS_FORCE_BUILD=1 BEIIS_PREPARE_ONLY=1 bash "$ROOT/tools/kernel/s2500_mod_build.sh"
-BEIIS_FORCE_BUILD=1 BEIIS_PREPARE_ONLY=1 bash "$ROOT/tools/kernel/adin1140_mod_build.sh"
 
 S="$ROOT/build/s2500"
-A="$ROOT/build/adin1140"
-[[ -s "$S/s2500_main.c" && -s "$S/oa_tc6_core.c" && -s "$A/adin1140.c" ]] ||
-  t1s_die "Required prepared S2500/ADI sources unavailable; refusing partial build"
+[[ -s "$S/s2500_main.c" && -s "$S/oa_tc6_core.c" ]] ||
+  t1s_die "Required prepared S2500 sources unavailable; refusing partial build"
 
 # Microchip source must come from the pinned common baseline. Do not reuse
 # the installed (potentially old) module or its Module.symvers.
@@ -42,7 +40,6 @@ for f in oa_tc6_core.c oa_tc6_ptp.c oa_tc6_tstamp.c oa_tc6_std_def.h \
          s2500_hw_def.h ncn26000.c mdio-open-alliance.h; do
   cp "$S/$f" "$OUT/source/$f"
 done
-for f in adin1140.c adin1140-phy.c; do cp "$A/$f" "$OUT/source/$f"; done
 cp "$SRC/drivers/net/ethernet/microchip/lan865x/lan865x.c" "$OUT/source/lan865x.c"
 cp "$SRC/drivers/net/phy/microchip_t1s.c" "$OUT/source/microchip_t1s.c"
 
@@ -146,7 +143,7 @@ CORE="$OUT/oa-tc6"
 ADIN="$OUT/adin1140"
 ONSEMI="$OUT/onsemi"
 MICROCHIP="$OUT/microchip"
-mkdir -p "$CORE/include/linux" "$ADIN" "$ONSEMI" "$MICROCHIP"
+mkdir -p "$CORE/include/linux" "$ONSEMI" "$MICROCHIP"
 
 cp "$OUT/source/include/linux/oa_tc6.h" "$CORE/include/linux/"
 for f in oa_tc6_core.c oa_tc6_ptp.c oa_tc6_tstamp.c oa_tc6_std_def.h oa_tc6_local.h; do
@@ -164,11 +161,6 @@ make -C "$KDIR" M="$CORE" modules
   t1s_die "Independent OA-TC6 build did not produce module symbols"
 cp "$CORE/Module.symvers" "$OUT/Module.symvers"
 printf 'Independent OA-TC6 provider built: %s\n' "$CORE/oa_tc6.ko"
-
-for f in adin1140.c adin1140-phy.c oa_tc6_local.h; do cp "$OUT/source/$f" "$ADIN/$f"; done
-cat > "$ADIN/Makefile" <<'EOF'
-obj-m := adin1140.o adin1140-phy.o
-EOF
 
 for f in s2500_main.c s2500_ethtool.c s2500_ptp.c s2500_hw_def.h ncn26000.c \
          mdio-open-alliance.h oa_tc6_local.h oa_tc6_std_def.h; do cp "$OUT/source/$f" "$ONSEMI/$f"; done

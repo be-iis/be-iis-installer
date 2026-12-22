@@ -17,6 +17,17 @@ case "$1" in
   adi)
     name="ADIN1140"; directory="$OUT/adin1140"
     modules=(adin1140 adin1140-phy)
+    # Fetch and adapt ADI files only in the ADI worker. A missing ADI
+    # source must not prevent OA-TC6 or its other consumers from building.
+    BEIIS_FORCE_BUILD=1 BEIIS_PREPARE_ONLY=1 bash "$ROOT/tools/kernel/adin1140_mod_build.sh"
+    mkdir -p "$directory"
+    cp "$CORE/oa_tc6_local.h" "$directory/"
+    for file in adin1140.c adin1140-phy.c; do
+        sed 's@#include <linux/oa_tc6.h>@#include "oa_tc6_local.h"@g' \
+            "$ROOT/build/adin1140/$file" > "$OUT/source/$file"
+        cp "$OUT/source/$file" "$directory/"
+    done
+    printf '%s\n' 'obj-m := adin1140.o adin1140-phy.o' > "$directory/Makefile"
     ;;
   onsemi)
     name="onsemi S2500/NCN26000"; directory="$OUT/onsemi"
