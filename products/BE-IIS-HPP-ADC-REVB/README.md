@@ -64,6 +64,38 @@ driver is unnecessary.
    and profile capture, specify `--chip` if the header GPIO controller
    differs from `/dev/gpiochip0`.
 
+## ADC does not respond after boot
+
+If SPI is present but the ADS8686S returns an ID of zero, check reset timing.
+On a Pi 4B with ADC I and LAN8651 III, holding BCM GPIO13 low early in boot
+and releasing it during kernel startup restored ADC communication.
+
+**Check the primary overlay first.** Use this workaround only on a fixed
+stack whose position-I overlay drives BCM GPIO13 high at kernel startup
+(an active GPIO hog with `output-high`, as in ADC I). Otherwise the whole
+stack may stay in reset. Check existing GPIO directives and included files
+for conflicts. Never pulse this shared line after drivers have started.
+Doing so interrupted LAN8651 communication even though the link appeared up.
+
+Back up `/boot/firmware/config.txt` and append the following block once at
+the end of the file. The firmware sets the initial low level. The existing
+kernel overlay releases reset. The duration depends on boot timing.
+
+```ini
+[all]
+# BE-IIS ADC early GPIO13 reset
+gpio=13=op,dl
+```
+
+Power-cycle the Pi. Confirm `pinctrl get 13` shows high and run the ADC
+diagnostic above. With T1S, check the kernel journal for `Config unsync`
+and verify traffic with a peer. Remove the added block and reboot to undo
+the change. Remove it before changing the primary board or overlay.
+
+The ADC-I retest passed 6/6 ID reads (0x002) and 100/100 pattern checks
+(0xAAAA/0x5555). ADC II/III, the exact supply/reset timing and T1S reception
+were not verified in this test.
+
 ## Run the examples without sudo
 
 Check the device groups for your slot and GPIO controller. For position I
